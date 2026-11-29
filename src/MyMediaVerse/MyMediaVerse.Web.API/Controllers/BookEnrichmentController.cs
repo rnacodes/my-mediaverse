@@ -278,7 +278,7 @@ namespace MyMediaVerse.Web.API.Controllers
         /// Author only when it is exactly the source's first author, so hand-edited authors stay.
         /// Reindexes when anything changed, since the author is searchable.
         /// </summary>
-        /// <param name="request">Optional pacing and limit for the run</param>
+        /// <param name="request">Optional pacing, limit and changedSince window for the run</param>
         [HttpPost("refresh-authors")]
         public async Task<ActionResult<BookAuthorRefreshResult>> RefreshAuthors(
             [FromBody] RefreshAuthorsRequest? request = null)
@@ -296,7 +296,8 @@ namespace MyMediaVerse.Web.API.Controllers
                 return BadRequest(new { error = "MaxBooks must be between 1 and 10000" });
             }
 
-            var (result, updatedIds) = await _authorRefreshService.RefreshAuthorsAsync(delayMs, maxBooks, HttpContext.RequestAborted);
+            var (result, updatedIds) = await _authorRefreshService.RefreshAuthorsAsync(
+                delayMs, maxBooks, request?.ChangedSince, HttpContext.RequestAborted);
 
             if (!result.Success)
             {

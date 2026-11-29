@@ -36,6 +36,7 @@ namespace MyMediaVerse.Infrastructure.Services.Enrichment
         public async Task<ChangedItemsResult<BookAuthorRefreshResult>> RefreshAuthorsAsync(
             int delayBetweenCallsMs = 500,
             int maxBooks = 5000,
+            DateTime? changedSince = null,
             CancellationToken cancellationToken = default)
         {
             var result = new BookAuthorRefreshResult { StartedAt = DateTime.UtcNow };
@@ -43,9 +44,19 @@ namespace MyMediaVerse.Infrastructure.Services.Enrichment
 
             try
             {
-                var books = await _context.Books
+                var query = _context.Books
                     .Where(b => (b.GoogleVolumeId != null && b.GoogleVolumeId != "")
-                        || (b.OpenLibraryKey != null && b.OpenLibraryKey != ""))
+                        || (b.OpenLibraryKey != null && b.OpenLibraryKey != ""));
+
+                if (changedSince is { } since)
+                {
+                    // A book can be matched days after it was added (lookups are retried), so
+                    // either date counts as new.
+                    var sinceUtc = since.ToUniversalTime();
+                    query = query.Where(b => b.DateAdded >= sinceUtc || (b.EnrichedAt != null && b.EnrichedAt >= sinceUtc));
+                }
+
+                var books = await query
                     .OrderBy(b => b.Id)
                     .Take(maxBooks)
                     .ToListAsync(cancellationToken);
