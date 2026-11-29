@@ -26,8 +26,9 @@ namespace MyMediaVerse.DTOs
         [Name("ISBN13")]
         public string? ISBN13 { get; set; }
 
+        // Decimal because newer Goodreads exports write ratings as "4.0" rather than "4".
         [Name("My Rating")]
-        public int? MyRating { get; set; }
+        public decimal? MyRating { get; set; }
 
         [Name("Average Rating")]
         public decimal? AverageRating { get; set; }

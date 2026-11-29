@@ -161,6 +161,24 @@ namespace MyMediaVerse.UnitTests.Application
         }
 
         [Fact]
+        public async Task ImportFromCsvAsync_CurrentExportFormat_DecimalRatingAndNoAverageRating_Imports()
+        {
+            // Newer Goodreads exports drop the "Average Rating" column and write "My Rating" as "4.0".
+            var csvContent = "Book Id,Title,Author,Author l-f,Additional Authors,ISBN,ISBN13,My Rating,Publisher,Binding,Number of Pages,Year Published,Original Publication Year,Date Read,Date Added,Bookshelves,Bookshelves with positions,Exclusive Shelf,My Review,Spoiler,Private Notes,Read Count,Owned Copies\n" +
+                             "25744928,Deep Work,Cal Newport,\"Newport, Cal\",,\"=\"\"1455586692\"\"\",\"=\"\"9781455586691\"\"\",4.0,Grand Central Publishing,Hardcover,296,2016,2016,2018/05/28,2018/05/05,non-fiction,non-fiction (#122),read,,,,1,0\n" +
+                             "13129925,Horrorstor,Grady Hendrix,\"Hendrix, Grady\",,\"=\"\"1594745269\"\"\",\"=\"\"9781594745263\"\"\",0.0,Quirk Books,Paperback,248,2014,2014,,2018/05/13,,,to-read,,,,0,0";
+
+            using var stream = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(csvContent));
+
+            var result = await _service.ImportFromCsvAsync(stream);
+
+            result.ErrorCount.Should().Be(0);
+            result.CreatedCount.Should().Be(2);
+            Context.Books.Single(b => b.Title == "Deep Work").GoodreadsRating.Should().Be(4m);
+            Context.Books.Single(b => b.Title == "Horrorstor").GoodreadsRating.Should().BeNull();
+        }
+
+        [Fact]
         public async Task ImportFromCsvAsync_EmptyCsv_ReturnsZero()
         {
             var csvContent = "Title,Author,ISBN,ISBN13,My Rating,Average Rating,Publisher,Year Published,Original Publication Year,Date Read,Date Added,Bookshelves,Exclusive Shelf,My Review,Binding\n";
