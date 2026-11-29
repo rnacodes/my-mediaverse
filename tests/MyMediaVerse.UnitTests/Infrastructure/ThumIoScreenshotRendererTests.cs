@@ -18,7 +18,14 @@ namespace MyMediaVerse.UnitTests.Infrastructure
         private static readonly byte[] JpegHeader = { 0xFF, 0xD8, 0xFF, 0xE0 };
         private static readonly byte[] GifHeader = { 0x47, 0x49, 0x46, 0x38, 0x39, 0x61 };
 
+        private static readonly DateTimeOffset FixedNow = new(2026, 11, 28, 0, 0, 0, TimeSpan.Zero);
+
         private readonly TestHttpMessageHandler _handler = new();
+
+        private sealed class FixedTimeProvider(DateTimeOffset now) : TimeProvider
+        {
+            public override DateTimeOffset GetUtcNow() => now;
+        }
 
         private ThumIoScreenshotRenderer CreateRenderer(Action<WebsiteScreenshotOptions>? configure = null)
         {
@@ -27,7 +34,8 @@ namespace MyMediaVerse.UnitTests.Infrastructure
             return new ThumIoScreenshotRenderer(
                 new HttpClient(_handler),
                 Options.Create(options),
-                Substitute.For<ILogger<ThumIoScreenshotRenderer>>());
+                Substitute.For<ILogger<ThumIoScreenshotRenderer>>(),
+                new FixedTimeProvider(FixedNow));
         }
 
         private static byte[] Image(byte[] header, int totalLength)
@@ -47,12 +55,45 @@ namespace MyMediaVerse.UnitTests.Infrastructure
         }
 
         [Fact]
-        public void BuildRequestUrl_IncludesTheAuthSegment_WhenAKeyIsConfigured()
+        public void BuildRequestUrl_SignsTheRequest_WhenAKeyPairIsConfigured()
         {
-            var renderer = CreateRenderer(o => o.ThumIoAuthKey = "abc123");
+            var renderer = CreateRenderer(o =>
+            {
+                o.ThumIoKeyId = "42";
+                o.ThumIoSecretKey = "s3cret";
+            });
+
+            // expires = FixedNow + 300 s in Unix ms; hash = md5("s3cret" + expires + page URL).
+            renderer.BuildRequestUrl(PageUrl)
+                .Should().Be("https://image.thum.io/get/auth/42-1795824300000-fb3291f1ccef1ed6bae5eadd6ab76f2c/noanimate/png/width/1280/https://example.com/page");
+        }
+
+        [Fact]
+        public void BuildRequestUrl_NeverContainsTheSecret()
+        {
+            var renderer = CreateRenderer(o =>
+            {
+                o.ThumIoKeyId = "42";
+                o.ThumIoSecretKey = "s3cret";
+            });
+
+            renderer.BuildRequestUrl(PageUrl).Should().NotContain("s3cret");
+        }
+
+        [Theory]
+        [InlineData("42", null)]
+        [InlineData(null, "s3cret")]
+        [InlineData("", "")]
+        public void BuildRequestUrl_StaysUnsigned_WhenTheKeyPairIsIncomplete(string? keyId, string? secret)
+        {
+            var renderer = CreateRenderer(o =>
+            {
+                o.ThumIoKeyId = keyId;
+                o.ThumIoSecretKey = secret;
+            });
 
             renderer.BuildRequestUrl(PageUrl)
-                .Should().Be("https://image.thum.io/get/auth/abc123/noanimate/png/width/1280/https://example.com/page");
+                .Should().Be("https://image.thum.io/get/noanimate/png/width/1280/https://example.com/page");
         }
 
         [Fact]

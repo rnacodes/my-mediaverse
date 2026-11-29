@@ -12,6 +12,7 @@ using MyMediaVerse.Infrastructure.Clients.Wayback;
 using MyMediaVerse.Infrastructure.Clients.YouTube;
 using MyMediaVerse.Infrastructure.Services.Podcasts;
 using MyMediaVerse.Infrastructure.Services.Web;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 using MyMediaVerse.Application.Services;
 using MyMediaVerse.Shared.Configuration;
@@ -267,6 +268,7 @@ public static class ExternalApiClientsExtensions
         // Screenshot pipeline: options carry code defaults, so the section may be absent entirely.
         // The renderer is chosen by WebsiteScreenshots:Provider ("thumio" default, "none" to disable).
         services.Configure<WebsiteScreenshotOptions>(configuration.GetSection(WebsiteScreenshotOptions.SectionName));
+        services.TryAddSingleton(TimeProvider.System); // clock for thum.io request signing
 
         services.AddHttpClient<ThumIoScreenshotRenderer>(client =>
         {

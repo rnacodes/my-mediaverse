@@ -41,6 +41,12 @@ namespace MyMediaVerse.DTOs
         /// Maximum books to check (1-10000, default: 5000)
         /// </summary>
         public int? MaxBooks { get; set; }
+
+        /// <summary>
+        /// Optional: only check books added, or matched to Google Books, on or after this time.
+        /// Lets a nightly run cover just the new books; omit it to check the whole library.
+        /// </summary>
+        public DateTime? ChangedSince { get; set; }
     }
 
     /// <summary>

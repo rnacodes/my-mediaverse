@@ -1,4 +1,7 @@
+using System.Globalization;
 using System.Net;
+using System.Security.Cryptography;
+using System.Text;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using MyMediaVerse.Shared.Configuration;
@@ -23,28 +26,48 @@ namespace MyMediaVerse.Infrastructure.Services.Web
         private readonly HttpClient _httpClient;
         private readonly WebsiteScreenshotOptions _options;
         private readonly ILogger<ThumIoScreenshotRenderer> _logger;
+        private readonly TimeProvider _timeProvider;
 
         public ThumIoScreenshotRenderer(
             HttpClient httpClient,
             IOptions<WebsiteScreenshotOptions> options,
-            ILogger<ThumIoScreenshotRenderer> logger)
+            ILogger<ThumIoScreenshotRenderer> logger,
+            TimeProvider timeProvider)
         {
             _httpClient = httpClient;
             _options = options.Value;
             _logger = logger;
+            _timeProvider = timeProvider;
         }
 
         /// <summary>
-        /// The thum.io request URL for a page: optional auth segment, final-frame-only, PNG,
-        /// requested width, then the page URL verbatim (thum.io expects it unencoded).
+        /// The thum.io request URL for a page: optional signed auth segment, final-frame-only,
+        /// PNG, requested width, then the page URL verbatim (thum.io expects it unencoded).
         /// </summary>
         public string BuildRequestUrl(string url)
         {
-            var auth = string.IsNullOrWhiteSpace(_options.ThumIoAuthKey)
-                ? string.Empty
-                : $"auth/{_options.ThumIoAuthKey}/";
+            return $"{BaseUrl}{BuildAuthSegment(url)}noanimate/png/width/{_options.Width}/{url}";
+        }
 
-            return $"{BaseUrl}{auth}noanimate/png/width/{_options.Width}/{url}";
+        /// <summary>
+        /// thum.io MD5 Signed auth: <c>auth/{keyId}-{expires}-{md5(secret + expires + url)}/</c>,
+        /// where <c>expires</c> is a Unix time in milliseconds a few minutes ahead. The secret
+        /// itself never appears in the URL. Empty when no key pair is configured.
+        /// </summary>
+        private string BuildAuthSegment(string url)
+        {
+            if (string.IsNullOrWhiteSpace(_options.ThumIoKeyId) || string.IsNullOrWhiteSpace(_options.ThumIoSecretKey))
+                return string.Empty;
+
+            var expires = _timeProvider.GetUtcNow()
+                .AddSeconds(_options.SignatureLifetimeSeconds)
+                .ToUnixTimeMilliseconds()
+                .ToString(CultureInfo.InvariantCulture);
+
+            var hash = Convert.ToHexStringLower(
+                MD5.HashData(Encoding.UTF8.GetBytes(_options.ThumIoSecretKey + expires + url)));
+
+            return $"auth/{_options.ThumIoKeyId}-{expires}-{hash}/";
         }
 
         public async Task<RenderedScreenshot?> RenderAsync(string url, CancellationToken cancellationToken = default)

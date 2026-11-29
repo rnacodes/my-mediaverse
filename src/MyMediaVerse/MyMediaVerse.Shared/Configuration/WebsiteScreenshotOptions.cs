@@ -25,8 +25,21 @@ namespace MyMediaVerse.Shared.Configuration
         /// </summary>
         public int MonthlyCap { get; set; } = 900;
 
-        /// <summary>Optional thum.io auth key for a paid plan; omitted from the URL when empty.</summary>
-        public string? ThumIoAuthKey { get; set; }
+        /// <summary>
+        /// thum.io MD5 Signed key ID (the number shown in the admin panel). Requests are signed
+        /// only when both this and <see cref="ThumIoSecretKey"/> are set; otherwise they go out
+        /// unauthenticated on the free tier.
+        /// </summary>
+        public string? ThumIoKeyId { get; set; }
+
+        /// <summary>
+        /// thum.io MD5 Signed secret. Never placed in a request URL; it only feeds the per-request
+        /// hash. Supply it through the environment, not a settings file.
+        /// </summary>
+        public string? ThumIoSecretKey { get; set; }
+
+        /// <summary>How long a signed request URL stays valid, counted from when it is built.</summary>
+        public int SignatureLifetimeSeconds { get; set; } = 300;
 
         /// <summary>
         /// Smallest body accepted as a real screenshot. Placeholder images and error pages come
