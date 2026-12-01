@@ -1,3 +1,6 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
 namespace MyMediaVerse.Shared.DTOs.Readwise
 {
     /// <summary>
@@ -9,6 +12,12 @@ namespace MyMediaVerse.Shared.DTOs.Readwise
     public class ReadwiseExportResponse
     {
         public int count { get; set; }
+
+        /// <summary>
+        /// Readwise sends this as a number (a book id); it is kept as text because it is only ever
+        /// passed back as the pageCursor query value and saved in the resume state.
+        /// </summary>
+        [JsonConverter(typeof(StringOrNumberConverter))]
         public string? nextPageCursor { get; set; }
         public List<ReadwiseExportBookDto> results { get; set; } = new();
     }
@@ -64,5 +73,28 @@ namespace MyMediaVerse.Shared.DTOs.Readwise
     {
         public int id { get; set; }
         public string name { get; set; } = string.Empty;
+    }
+
+    /// <summary>
+    /// Reads a JSON string or number as text (null stays null). Writes it back as a string.
+    /// </summary>
+    public sealed class StringOrNumberConverter : JsonConverter<string?>
+    {
+        public override string? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+            reader.TokenType switch
+            {
+                JsonTokenType.Null => null,
+                JsonTokenType.String => reader.GetString(),
+                JsonTokenType.Number => reader.TryGetInt64(out var whole)
+                    ? whole.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                    : reader.GetDouble().ToString(System.Globalization.CultureInfo.InvariantCulture),
+                _ => throw new JsonException($"Expected a string or number, got {reader.TokenType}.")
+            };
+
+        public override void Write(Utf8JsonWriter writer, string? value, JsonSerializerOptions options)
+        {
+            if (value == null) writer.WriteNullValue();
+            else writer.WriteStringValue(value);
+        }
     }
 }

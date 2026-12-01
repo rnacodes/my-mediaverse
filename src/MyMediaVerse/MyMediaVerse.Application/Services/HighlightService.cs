@@ -502,11 +502,19 @@ namespace MyMediaVerse.Application.Services
         /// highlights are never orphaned, and highlights that were previously
         /// unlinked are attached on update — so a full re-sync doubles as the backfill.
         /// </summary>
+        internal const int MaxSourceTitleLength = 500;
+        internal const int MaxSourceAuthorLength = 300;
+
         private async Task ProcessExportBookWithHighlightsAsync(
             Shared.DTOs.Readwise.ReadwiseExportBookDto bookDto,
             HighlightSyncResultDto result,
             Dictionary<int, Book> stubBooksThisRun)
         {
+            // Fit the source's title/author to the narrowest columns they land in (a stub Book's
+            // MediaItems.Title 500 and Books.Author 300), so one long value can't fail the page.
+            if (bookDto.title.Length > MaxSourceTitleLength) bookDto.title = bookDto.title[..MaxSourceTitleLength].TrimEnd();
+            if (bookDto.author?.Length > MaxSourceAuthorLength) bookDto.author = bookDto.author[..MaxSourceAuthorLength].TrimEnd();
+
             var removedFromDb = new List<Guid>();
             var topics = new TopicResolver(_context);
 

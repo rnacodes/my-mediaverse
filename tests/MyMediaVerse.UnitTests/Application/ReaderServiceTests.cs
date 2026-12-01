@@ -134,6 +134,26 @@ namespace MyMediaVerse.UnitTests.Application
         }
 
         [Fact]
+        public async Task SyncDocumentsAsync_OverLongFields_AreFittedToTheirColumns()
+        {
+            var doc = Doc("doc_long", "https://example.com/long");
+            doc.Title = new string('t', 600);
+            doc.Author = new string('a', 250);
+            doc.SiteName = new string('s', 250);
+            doc.ImageUrl = "https://img.example.com/" + new string('i', 2100);
+            ClientReturnsSinglePage(doc);
+
+            var result = (await _service.SyncDocumentsAsync()).Report;
+
+            result.Success.Should().BeTrue();
+            var article = await Context.Articles.SingleAsync();
+            article.Title.Should().HaveLength(ReaderService.MaxTitleLength);
+            article.Author.Should().HaveLength(ReaderService.MaxAuthorLength);
+            article.Publication.Should().HaveLength(ReaderService.MaxPublicationLength);
+            article.Thumbnail.Should().BeNull();
+        }
+
+        [Fact]
         public async Task SyncDocumentsAsync_ExistingArticleByDocumentId_UpdatesInsteadOfCreating()
         {
             var existing = TestDataFactory.CreateArticle("Old Title");

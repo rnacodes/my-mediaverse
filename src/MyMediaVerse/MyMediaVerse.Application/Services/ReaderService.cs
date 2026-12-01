@@ -247,8 +247,24 @@ namespace MyMediaVerse.Application.Services
         /// whose only changes are fields that aren't indexed, and a full-location sync resends
         /// everything, so those are not reindexed.
         /// </summary>
+        // Column limits for the fields Reader fills (MediaItems.Title, Articles.Author/Publication,
+        // MediaItems.Thumbnail). One over-long value would otherwise fail the save for the whole run.
+        internal const int MaxTitleLength = 500;
+        internal const int MaxAuthorLength = 200;
+        internal const int MaxPublicationLength = 200;
+        internal const int MaxThumbnailLength = 2000;
+
+        private static string? Fit(string? value, int maxLength) =>
+            value != null && value.Length > maxLength ? value[..maxLength].TrimEnd() : value;
+
         private async Task ProcessReaderDocument(ReaderDocumentDto dto, ReaderSyncResultDto result, List<Guid> changedIds)
         {
+            dto.Title = Fit(dto.Title, MaxTitleLength);
+            dto.Author = Fit(dto.Author, MaxAuthorLength);
+            dto.SiteName = Fit(dto.SiteName, MaxPublicationLength);
+            // A cut-off URL is a broken image, so an over-long one is dropped instead.
+            if (dto.ImageUrl?.Length > MaxThumbnailLength) dto.ImageUrl = null;
+
             // Use source_url (original article URL) if available, fall back to url (Reader URL)
             var originalUrl = dto.SourceUrl ?? dto.Url;
 
