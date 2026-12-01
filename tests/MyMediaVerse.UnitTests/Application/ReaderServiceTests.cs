@@ -50,14 +50,19 @@ namespace MyMediaVerse.UnitTests.Application
             PublishedDate = publishedDate
         };
 
+        // Answers like Reader does: each location call returns only the documents in that location.
         private void ClientReturnsSinglePage(params ReaderDocumentDto[] docs)
         {
             _mockReaderClient.GetDocumentsAsync(
                 Arg.Any<string?>(), Arg.Any<string?>(), Arg.Any<string?>(), Arg.Any<string?>())
-                .Returns(new ReaderDocumentsResponse
+                .Returns(call =>
                 {
-                    Results = docs.ToList(),
-                    NextPageCursor = null
+                    var location = call.ArgAt<string?>(1);
+                    return new ReaderDocumentsResponse
+                    {
+                        Results = docs.Where(d => location == null || d.Location == location).ToList(),
+                        NextPageCursor = null
+                    };
                 });
         }
 
@@ -104,6 +109,28 @@ namespace MyMediaVerse.UnitTests.Application
 
             await _mockReaderClient.Received(1).GetDocumentsAsync(
                 Arg.Any<string?>(), "archive", Arg.Any<string?>(), Arg.Any<string?>());
+        }
+
+        [Fact]
+        public async Task SyncDocumentsAsync_NoLocation_SyncsEveryLocationExceptFeed()
+        {
+            ClientReturnsSinglePage(
+                Doc("doc_new", "https://example.com/new", location: "new"),
+                Doc("doc_later", "https://example.com/later", location: "later"),
+                Doc("doc_short", "https://example.com/short", location: "shortlist"),
+                Doc("doc_archive", "https://example.com/archive", location: "archive"),
+                Doc("doc_feed", "https://example.com/feed", location: "feed"));
+
+            var result = (await _service.SyncDocumentsAsync()).Report;
+
+            result.Success.Should().BeTrue();
+            result.CreatedCount.Should().Be(4);
+            Context.Articles.Select(a => a.ReadwiseDocumentId)
+                .Should().BeEquivalentTo(new[] { "doc_new", "doc_later", "doc_short", "doc_archive" });
+            await _mockReaderClient.DidNotReceive().GetDocumentsAsync(
+                Arg.Any<string?>(), "feed", Arg.Any<string?>(), Arg.Any<string?>());
+            await _mockReaderClient.DidNotReceive().GetDocumentsAsync(
+                Arg.Any<string?>(), Arg.Is<string?>(l => l == null), Arg.Any<string?>(), Arg.Any<string?>());
         }
 
         [Fact]
@@ -290,7 +317,7 @@ namespace MyMediaVerse.UnitTests.Application
                     NextPageCursor = "more"
                 });
 
-            var result = (await _service.SyncDocumentsAsync()).Report;
+            var result = (await _service.SyncDocumentsAsync(location: "archive")).Report;
 
             result.Success.Should().BeTrue();
             result.WarningMessage.Should().Contain("safety limit");
@@ -318,7 +345,7 @@ namespace MyMediaVerse.UnitTests.Application
                 Arg.Any<string?>(), Arg.Any<string?>(), Arg.Any<string?>(), Arg.Any<string?>())
                 .Returns(_ => pages.Dequeue());
 
-            var result = (await _service.SyncDocumentsAsync()).Report;
+            var result = (await _service.SyncDocumentsAsync(location: "archive")).Report;
 
             result.Success.Should().BeTrue();
             result.WarningMessage.Should().BeNull();

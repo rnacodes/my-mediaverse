@@ -20,6 +20,13 @@ namespace MyMediaVerse.Application.Services
         internal int PageDelayMs { get; set; } = 250;
         internal int ContentFetchDelayMs { get; set; } = 300;
 
+        /// <summary>
+        /// Reader locations a sync stores when no single location is requested. The Feed (items from
+        /// subscriptions that were never saved) is left out on purpose, and never even downloaded; a
+        /// feed item the owner archives moves to "archive" and is picked up from there.
+        /// </summary>
+        internal static readonly string[] StoredLocations = { "new", "later", "shortlist", "archive" };
+
         private readonly IApplicationDbContext _context;
         private readonly IReaderApiClient _readerClient;
         private readonly ILogger<ReaderService> _logger;
@@ -47,48 +54,57 @@ namespace MyMediaVerse.Application.Services
                 // Format updatedAfter for the API (ISO 8601 format)
                 string? updatedAfterStr = updatedAfter?.ToString("yyyy-MM-ddTHH:mm:ssZ");
 
-                _logger.LogInformation("Starting Reader document sync (location: {Location}, updatedAfter: {UpdatedAfter})",
-                    location ?? "all", updatedAfterStr ?? "none");
+                var locations = location != null ? new[] { location } : StoredLocations;
 
-                string? pageCursor = null;
-                var hasMore = true;
-                var iteration = 0;
+                _logger.LogInformation("Starting Reader document sync (locations: {Locations}, updatedAfter: {UpdatedAfter})",
+                    string.Join(", ", locations), updatedAfterStr ?? "none");
 
-                while (hasMore && iteration < MaxSyncPages)
+                var stoppedAtLimit = new List<string>();
+
+                foreach (var currentLocation in locations)
                 {
-                    var response = await _readerClient.GetDocumentsAsync(
-                        updatedAfter: updatedAfterStr,
-                        location: location,
-                        category: "article",
-                        pageCursor: pageCursor);
+                    string? pageCursor = null;
+                    var hasMore = true;
+                    var iteration = 0;
 
-                    if (response.Results.Count == 0)
+                    while (hasMore && iteration < MaxSyncPages)
                     {
-                        hasMore = false;
-                        break;
+                        var response = await _readerClient.GetDocumentsAsync(
+                            updatedAfter: updatedAfterStr,
+                            location: currentLocation,
+                            category: "article",
+                            pageCursor: pageCursor);
+
+                        if (response.Results.Count == 0)
+                        {
+                            hasMore = false;
+                            break;
+                        }
+
+                        _logger.LogInformation("Processing {Count} {Location} documents (iteration {Iteration})",
+                            response.Results.Count, currentLocation, iteration + 1);
+
+                        foreach (var docDto in response.Results)
+                        {
+                            await ProcessReaderDocument(docDto, result, changedIds);
+                        }
+
+                        hasMore = !string.IsNullOrEmpty(response.NextPageCursor);
+                        pageCursor = response.NextPageCursor;
+                        iteration++;
+
+                        // Small delay to respect rate limits
+                        if (PageDelayMs > 0) await Task.Delay(PageDelayMs);
                     }
 
-                    _logger.LogInformation("Processing {Count} documents (iteration {Iteration})",
-                        response.Results.Count, iteration + 1);
-
-                    foreach (var docDto in response.Results)
-                    {
-                        await ProcessReaderDocument(docDto, result, changedIds);
-                    }
-
-                    hasMore = !string.IsNullOrEmpty(response.NextPageCursor);
-                    pageCursor = response.NextPageCursor;
-                    iteration++;
-
-                    // Small delay to respect rate limits
-                    if (PageDelayMs > 0) await Task.Delay(PageDelayMs);
+                    if (hasMore) stoppedAtLimit.Add(currentLocation);
                 }
 
-                if (hasMore)
+                if (stoppedAtLimit.Count > 0)
                 {
                     result.WarningMessage =
-                        $"Reader sync stopped at the {MaxSyncPages}-page safety limit before reaching the end of the window; " +
-                        "the remaining documents were not synced.";
+                        $"Reader sync stopped at the {MaxSyncPages}-page safety limit before reaching the end of the window " +
+                        $"({string.Join(", ", stoppedAtLimit)}); the remaining documents were not synced.";
                     _logger.LogWarning("{Warning}", result.WarningMessage);
                 }
 
