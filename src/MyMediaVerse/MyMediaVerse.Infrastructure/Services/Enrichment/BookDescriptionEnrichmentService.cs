@@ -55,6 +55,13 @@ namespace MyMediaVerse.Infrastructure.Services.Enrichment
         private readonly IGoogleBooksApiClient _googleBooksClient;
         private readonly ILogger<BookDescriptionEnrichmentService> _logger;
 
+        /// <summary>
+        /// Volume ids given to books earlier in the current batch. A batch saves once at the end, so
+        /// the database check alone can't see them; two books matching one volume would both take
+        /// it and the save would break the unique index.
+        /// </summary>
+        private readonly HashSet<string> _volumeIdsClaimedThisBatch = new(StringComparer.Ordinal);
+
         public BookDescriptionEnrichmentService(
             IApplicationDbContext context,
             IGoogleBooksApiClient googleBooksClient,
@@ -89,6 +96,7 @@ namespace MyMediaVerse.Infrastructure.Services.Enrichment
             CancellationToken cancellationToken)
         {
             var result = new BookDescriptionEnrichmentResult { StartedAt = DateTime.UtcNow };
+            _volumeIdsClaimedThisBatch.Clear();
 
             try
             {
@@ -334,14 +342,17 @@ namespace MyMediaVerse.Infrastructure.Services.Enrichment
             {
                 // GoogleVolumeId is unique per book; if another row already carries this id the two
                 // are probably duplicates, which is a merge decision for a person, not this job.
-                var takenBy = await _context.Books
-                    .Where(b => b.GoogleVolumeId == volume.Id && b.Id != book.Id)
-                    .Select(b => b.Title)
-                    .FirstOrDefaultAsync(cancellationToken);
+                var takenBy = _volumeIdsClaimedThisBatch.Contains(volume.Id)
+                    ? "another book in this batch"
+                    : await _context.Books
+                        .Where(b => b.GoogleVolumeId == volume.Id && b.Id != book.Id)
+                        .Select(b => b.Title)
+                        .FirstOrDefaultAsync(cancellationToken);
 
                 if (takenBy == null)
                 {
                     book.GoogleVolumeId = volume.Id;
+                    _volumeIdsClaimedThisBatch.Add(volume.Id);
                     filled.Add("googleVolumeId");
                 }
                 else

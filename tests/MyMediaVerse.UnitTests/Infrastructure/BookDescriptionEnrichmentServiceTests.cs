@@ -337,6 +337,26 @@ namespace MyMediaVerse.UnitTests.Infrastructure
         }
 
         [Fact]
+        public async Task EnrichBooksWithoutDescriptionsAsync_TwoBooksInOneBatchMatchTheSameVolume_OnlyTheFirstTakesTheVolumeId()
+        {
+            // The batch saves once at the end, so the second book can't see the first one's id in the
+            // database; without the in-batch check both would take it and the save would fail on the
+            // unique index (InMemory doesn't enforce the index, so assert the ids directly).
+            var first = await SeedBook("Dune", "Frank Herbert", isbn: "9780441013593");
+            var second = await SeedBook("Dune (Audiobook)", "Frank Herbert", isbn: "9781427201508");
+            IsbnLookupReturns("9780441013593", Volume(id: "vol-dune", title: "Dune", authors: new[] { "Frank Herbert" }));
+            IsbnLookupReturns("9781427201508", Volume(id: "vol-dune", title: "Dune", authors: new[] { "Frank Herbert" }));
+
+            var result = (await _service.EnrichBooksWithoutDescriptionsAsync(batchSize: 10, delayBetweenCallsMs: 0)).Report;
+
+            result.Success.Should().BeTrue();
+            result.EnrichedCount.Should().Be(2);
+            Context.Books.Count(b => b.GoogleVolumeId == "vol-dune").Should().Be(1);
+            Context.Books.Where(b => b.Id == first.Id || b.Id == second.Id)
+                .Should().OnlyContain(b => b.Description != null && b.LastEnrichmentAttemptAt != null);
+        }
+
+        [Fact]
         public async Task EnrichBooksWithoutDescriptionsAsync_PicksUpStubBooksWithoutIsbn()
         {
             // A book created from a Readwise highlight stub: title + author, no ISBN, no description.
