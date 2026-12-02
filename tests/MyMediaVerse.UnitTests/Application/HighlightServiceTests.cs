@@ -875,6 +875,121 @@ namespace MyMediaVerse.UnitTests.Application
             (await Context.Highlights.SingleAsync()).BookId.Should().BeNull();
         }
 
+        private static ReadwiseExportBookDto ArticleSource(
+            int userBookId, string title, string source, string? sourceUrl, params ReadwiseExportHighlightDto[] highlights) =>
+            new()
+            {
+                user_book_id = userBookId,
+                title = title,
+                author = "Some Writer",
+                category = "articles",
+                source = source,
+                source_url = sourceUrl,
+                cover_image_url = "https://images.example.com/cover.png",
+                highlights = highlights.ToList()
+            };
+
+        [Theory]
+        [InlineData("instapaper")]
+        [InlineData("medium")]
+        public async Task SyncHighlights_UnmatchedInstapaperOrMediumArticle_CreatesCompletedStubArticle(string source)
+        {
+            // Arrange
+            _service.ExportPageDelayMs = 0;
+            _mockReadwiseClient.GetExportAsync(Arg.Any<string?>(), Arg.Any<string?>()).Returns(SinglePage(
+                ArticleSource(9, "How to Think Without Googling", source, "https://medium.com/p/308da944139d",
+                    new ReadwiseExportHighlightDto { id = 77, text = "One" },
+                    new ReadwiseExportHighlightDto { id = 78, text = "Two" })));
+
+            // Act
+            var (report, changedIds) = await _service.SyncHighlightsExportAsync(null, null, null);
+
+            // Assert
+            report.StubArticlesCreatedCount.Should().Be(1);
+            report.StubBooksCreatedCount.Should().Be(0);
+            report.LinkedCount.Should().Be(2);
+
+            var stub = await Context.Articles.SingleAsync();
+            stub.Title.Should().Be("How to Think Without Googling");
+            stub.Author.Should().Be("Some Writer");
+            stub.Link.Should().Be("https://medium.com/p/308da944139d");
+            stub.Thumbnail.Should().Be("https://images.example.com/cover.png");
+            stub.Status.Should().Be(Status.Completed);
+            stub.MediaType.Should().Be(MediaType.Article);
+            changedIds.Should().Contain(stub.Id);
+            (await Context.Highlights.ToListAsync()).Should().OnlyContain(h => h.ArticleId == stub.Id);
+        }
+
+        [Fact]
+        public async Task SyncHighlights_ReaderNewsletter_CreatesStubWithoutLink_AndReusesItOnTheNextRun()
+        {
+            // Arrange — a forwarded email has a mailto: source URL
+            _service.ExportPageDelayMs = 0;
+            _mockReadwiseClient.GetExportAsync(Arg.Any<string?>(), Arg.Any<string?>()).Returns(_ => SinglePage(
+                ArticleSource(9, "Weekly Digest #12", "reader", "mailto:reader-forwarded-email/abc123",
+                    new ReadwiseExportHighlightDto { id = 77, text = "Quote" })));
+
+            // Act
+            var first = await _service.SyncHighlightsFromReadwiseAsync();
+            var second = await _service.SyncHighlightsFromReadwiseAsync();
+
+            // Assert
+            first.StubArticlesCreatedCount.Should().Be(1);
+            second.StubArticlesCreatedCount.Should().Be(0);
+            var stub = await Context.Articles.SingleAsync();
+            stub.Link.Should().BeNull();
+            (await Context.Highlights.SingleAsync()).ArticleId.Should().Be(stub.Id);
+        }
+
+        [Theory]
+        [InlineData("reader", "https://www.youtube.com/watch?v=riO3e-FBieA")]
+        [InlineData("highly", "https://jamesclear.com/3-stages-of-failure")]
+        public async Task SyncHighlights_UnmatchedReaderWebOrHighlyArticle_StaysUnlinked(string source, string url)
+        {
+            // Arrange — these wait until the article itself is saved
+            _service.ExportPageDelayMs = 0;
+            _mockReadwiseClient.GetExportAsync(Arg.Any<string?>(), Arg.Any<string?>()).Returns(SinglePage(
+                ArticleSource(9, "Some Page", source, url,
+                    new ReadwiseExportHighlightDto { id = 77, text = "Quote" })));
+
+            // Act
+            var result = await _service.SyncHighlightsFromReadwiseAsync();
+
+            // Assert
+            result.StubArticlesCreatedCount.Should().Be(0);
+            (await Context.Articles.CountAsync()).Should().Be(0);
+            (await Context.Highlights.SingleAsync()).ArticleId.Should().BeNull();
+        }
+
+        [Fact]
+        public async Task SyncHighlights_Supplemental_LinksToLibraryBook_WithoutTakingItsReadwiseId()
+        {
+            // Arrange — Readwise's short title vs the Goodreads title with a subtitle
+            _service.ExportPageDelayMs = 0;
+            var book = new Book { Id = Guid.NewGuid(), Title = "The Woman Warrior: Memoirs of a Girlhood Among Ghosts", Author = "Maxine Hong Kingston" };
+            Context.Books.Add(book);
+            await Context.SaveChangesAsync();
+            _mockReadwiseClient.GetExportAsync(Arg.Any<string?>(), Arg.Any<string?>()).Returns(SinglePage(
+                new ReadwiseExportBookDto
+                {
+                    user_book_id = 555,
+                    title = "The Woman Warrior",
+                    author = "Maxine Hong Kingston",
+                    category = "supplementals",
+                    source = "supplemental",
+                    highlights = new List<ReadwiseExportHighlightDto> { new() { id = 77, text = "Popular quote" } }
+                }));
+
+            // Act
+            var result = await _service.SyncHighlightsFromReadwiseAsync();
+
+            // Assert
+            result.LinkedCount.Should().Be(1);
+            result.StubBooksCreatedCount.Should().Be(0);
+            (await Context.Highlights.SingleAsync()).BookId.Should().Be(book.Id);
+            (await Context.Books.SingleAsync()).ReadwiseBookId.Should().BeNull();
+        }
+
         [Fact]
         public async Task SyncHighlights_UpdateBranch_LinksExistingOrphanToBook()
         {

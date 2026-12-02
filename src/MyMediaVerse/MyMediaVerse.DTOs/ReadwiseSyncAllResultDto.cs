@@ -25,6 +25,7 @@ namespace MyMediaVerse.DTOs
         public int HighlightsLinked { get; set; }
         public int HighlightsDeleted { get; set; }  // Removed because Readwise reported them deleted/discarded
         public int BooksCreated { get; set; }  // Stub books created for book-category highlights with no local source
+        public int StubArticlesCreated { get; set; }  // Stub articles created for article highlights with no local source
         // True when the highlights step stopped at its time budget; call again until this is false.
         public bool HighlightsMorePending { get; set; }
         // True when the highlights step continued a run an earlier call had started.
@@ -55,8 +56,8 @@ namespace MyMediaVerse.DTOs
         public bool ReindexTriggered { get; set; }
 
         public int TotalArticlesProcessed => ArticlesCreated + ArticlesUpdated;
-        // Everything this run wrote to the media collection (articles + stub books).
-        public int TotalMediaItemsProcessed => TotalArticlesProcessed + BooksCreated;
+        // Everything this run wrote to the media collection (articles + stub books + stub articles).
+        public int TotalMediaItemsProcessed => TotalArticlesProcessed + BooksCreated + StubArticlesCreated;
         public int TotalHighlightsProcessed => HighlightsCreated + HighlightsUpdated;
 
         public TimeSpan? Duration => CompletedAt.HasValue

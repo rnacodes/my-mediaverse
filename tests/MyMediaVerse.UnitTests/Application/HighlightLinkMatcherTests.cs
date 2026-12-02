@@ -236,5 +236,84 @@ namespace MyMediaVerse.UnitTests.Application
             match.Article.Should().BeNull();
             match.Book.Should().BeNull();
         }
+            [Theory]
+        [InlineData("The Woman Warrior: Memoirs of a Girlhood Among Ghosts", "Maxine Hong Kingston", "The Woman Warrior", "Maxine Hong Kingston")]
+        [InlineData("Binti (Binti, #1)", "Nnedi Okorafor", "Binti", "Nnedi Okorafor")]
+        [InlineData("Sham", "Salerno, Steve", "Sham", "Steve Salerno")]
+        public async Task ResolveAsync_Supplemental_MatchesLibraryBookDespiteSubtitleOrAuthorFormat(
+            string bookTitle, string bookAuthor, string readwiseTitle, string readwiseAuthor)
+        {
+            var book = AddBook(bookTitle, bookAuthor);
+            AddBook("Unrelated", "Someone Else");
+            await Context.SaveChangesAsync();
+
+            var match = await HighlightLinkMatcher.ResolveAsync(
+                Context, Array.Empty<string?>(), readwiseTitle, readwiseAuthor, "supplementals", readwiseBookId: 555);
+
+            match.Book.Should().NotBeNull();
+            match.Book!.Id.Should().Be(book.Id);
+        }
+
+        [Fact]
+        public async Task ResolveAsync_Supplemental_ExactTitleBeatsSubtitledCopy()
+        {
+            var exact = AddBook("Author Identity", "Angie Mroczka");
+            AddBook("Author Identity: Build Your Brand", "Angie Mroczka");
+            await Context.SaveChangesAsync();
+
+            var match = await HighlightLinkMatcher.ResolveAsync(
+                Context, Array.Empty<string?>(), "Author Identity", "Angie Mroczka", "supplementals");
+
+            match.Book!.Id.Should().Be(exact.Id);
+        }
+
+        [Fact]
+        public async Task ResolveAsync_Supplemental_BookStoredTwice_IsNotGuessed()
+        {
+            AddBook("Getting Things Done: The Art of Stress-Free Productivity", "David Allen");
+            AddBook("Getting Things Done: The Art of Stress-Free Productivity", "David Allen");
+            await Context.SaveChangesAsync();
+
+            var match = await HighlightLinkMatcher.ResolveAsync(
+                Context, Array.Empty<string?>(), "Getting Things Done", "David Allen", "supplementals");
+
+            match.HasMatch.Should().BeFalse();
+        }
+
+        [Fact]
+        public async Task ResolveAsync_Supplemental_DifferentAuthor_DoesNotMatch()
+        {
+            AddBook("Middlesex: A Novel", "Someone Else");
+            await Context.SaveChangesAsync();
+
+            var match = await HighlightLinkMatcher.ResolveAsync(
+                Context, Array.Empty<string?>(), "Middlesex", "Jeffrey Eugenides", "supplementals");
+
+            match.HasMatch.Should().BeFalse();
+        }
+
+        [Fact]
+        public async Task ResolveAsync_BooksCategory_DoesNotUseSubtitleMatching()
+        {
+            AddBook("The Woman Warrior: Memoirs of a Girlhood Among Ghosts", "Maxine Hong Kingston");
+            await Context.SaveChangesAsync();
+
+            var match = await HighlightLinkMatcher.ResolveAsync(
+                Context, Array.Empty<string?>(), "The Woman Warrior", "Maxine Hong Kingston", "books");
+
+            match.HasMatch.Should().BeFalse();
+        }
+
+        [Theory]
+        [InlineData("Lois Lowry", "lowry")]
+        [InlineData("Salerno, Steve", "salerno")]
+        [InlineData("Plato and Benjamin Jowett", "plato")]
+        [InlineData("Nina Amir, Christina Katz, and Chris Garrett", "amir")]
+        [InlineData("", null)]
+        [InlineData(null, null)]
+        public void SurnameOf_ReturnsFirstAuthorsSurname(string? author, string? expected)
+        {
+            HighlightLinkMatcher.SurnameOf(author).Should().Be(expected);
+        }
     }
 }

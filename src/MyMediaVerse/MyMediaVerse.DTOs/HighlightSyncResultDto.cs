@@ -12,6 +12,7 @@ namespace MyMediaVerse.DTOs
         public int LinkedCount { get; set; }  // Number of highlights auto-linked to articles/books
         public int DeletedCount { get; set; }  // Highlights removed because Readwise reported them deleted/discarded
         public int StubBooksCreatedCount { get; set; }  // Books created so book-category highlights have a local source
+        public int StubArticlesCreatedCount { get; set; }  // Articles created for Instapaper/Medium/newsletter highlights with no local source
         public string? ErrorMessage { get; set; }
         public string? WarningMessage { get; set; }  // Non-fatal issues, e.g. stopped at the time budget with pages left
 

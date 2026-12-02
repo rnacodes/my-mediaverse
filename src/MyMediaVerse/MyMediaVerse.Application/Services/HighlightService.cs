@@ -393,8 +393,8 @@ namespace MyMediaVerse.Application.Services
         public async Task<ChangedItemsResult<HighlightSyncResultDto>> SyncHighlightsExportAsync(
             DateTime? updatedAfter, string? startPageCursor, DateTime? deadline)
         {
-            // Stub books are media items, so they need a search entry; highlights have their own index.
-            var stubBooksThisRun = new Dictionary<int, Book>();
+            // Stub books and articles are media items, so they need a search entry; highlights have their own index.
+            var stubsThisRun = new Dictionary<int, BaseMediaItem>();
 
             var result = new HighlightSyncResultDto
             {
@@ -444,7 +444,7 @@ namespace MyMediaVerse.Application.Services
                     // Process each book with its nested highlights
                     foreach (var bookDto in response.results)
                     {
-                        await ProcessExportBookWithHighlightsAsync(bookDto, result, stubBooksThisRun);
+                        await ProcessExportBookWithHighlightsAsync(bookDto, result, stubsThisRun);
                     }
 
                     hasMore = !string.IsNullOrEmpty(response.nextPageCursor);
@@ -478,8 +478,8 @@ namespace MyMediaVerse.Application.Services
                 result.CompletedAt = DateTime.UtcNow;
                 result.Success = true;
 
-                _logger.LogInformation("Completed highlight sync. Created: {Created}, Updated: {Updated}, Linked: {Linked}, Deleted: {Deleted}, Stub books: {StubBooks}",
-                    result.CreatedCount, result.UpdatedCount, result.LinkedCount, result.DeletedCount, result.StubBooksCreatedCount);
+                _logger.LogInformation("Completed highlight sync. Created: {Created}, Updated: {Updated}, Linked: {Linked}, Deleted: {Deleted}, Stub books: {StubBooks}, Stub articles: {StubArticles}",
+                    result.CreatedCount, result.UpdatedCount, result.LinkedCount, result.DeletedCount, result.StubBooksCreatedCount, result.StubArticlesCreatedCount);
             }
             catch (Exception ex)
             {
@@ -491,7 +491,7 @@ namespace MyMediaVerse.Application.Services
                 result.NextPageCursor = pageCursor;
             }
 
-            return new ChangedItemsResult<HighlightSyncResultDto>(result, stubBooksThisRun.Values.Select(b => b.Id).ToList());
+            return new ChangedItemsResult<HighlightSyncResultDto>(result, stubsThisRun.Values.Select(m => m.Id).ToList());
         }
 
         /// <summary>
@@ -508,7 +508,7 @@ namespace MyMediaVerse.Application.Services
         private async Task ProcessExportBookWithHighlightsAsync(
             Shared.DTOs.Readwise.ReadwiseExportBookDto bookDto,
             HighlightSyncResultDto result,
-            Dictionary<int, Book> stubBooksThisRun)
+            Dictionary<int, BaseMediaItem> stubsThisRun)
         {
             // Fit the source's title/author to the narrowest columns they land in (a stub Book's
             // MediaItems.Title 500 and Books.Author 300), so one long value can't fail the page.
@@ -525,7 +525,7 @@ namespace MyMediaVerse.Application.Services
             // envelope carries something that will actually be stored.
             var hasLiveHighlights = bookDto.highlights.Any(h => !IsTombstone(bookDto, h));
             var match = hasLiveHighlights
-                ? await ResolveExportSourceAsync(bookDto, result, stubBooksThisRun)
+                ? await ResolveExportSourceAsync(bookDto, result, stubsThisRun)
                 : new HighlightLinkMatcher.Match();
 
             foreach (var highlightDto in bookDto.highlights)
@@ -652,15 +652,19 @@ namespace MyMediaVerse.Application.Services
 
         /// <summary>
         /// Resolves an export envelope to its local source: URL(s) first, then title
-        /// for articles, then Readwise book id, then title+author for books. A
-        /// book-category source with no match gets a stub Book (a highlighted book
-        /// counts as read, hence Completed); later enrichment fills in the rest.
+        /// for articles, then Readwise book id, then title+author for books (and for
+        /// supplementals, which Readwise adds for books in the library). A book-category
+        /// source with no match gets a stub Book, and an article from a stub-able source
+        /// (see <see cref="IsStubArticleSource"/>) gets a stub Article. A highlighted item
+        /// counts as read, hence Completed; later syncs or enrichment fill in the rest.
         /// </summary>
         private async Task<HighlightLinkMatcher.Match> ResolveExportSourceAsync(
             Shared.DTOs.Readwise.ReadwiseExportBookDto bookDto,
             HighlightSyncResultDto result,
-            Dictionary<int, Book> stubBooksThisRun)
+            Dictionary<int, BaseMediaItem> stubsThisRun)
         {
+            var category = bookDto.category?.ToLowerInvariant();
+
             var match = await HighlightLinkMatcher.ResolveAsync(
                 _context,
                 new[] { bookDto.source_url, bookDto.unique_url },
@@ -672,8 +676,13 @@ namespace MyMediaVerse.Application.Services
             if (match.Book != null)
             {
                 // A title+author hit (e.g. a Goodreads-imported book) acquires the id so
-                // every later sync matches it directly, even if its title is edited.
-                match.Book.ReadwiseBookId ??= bookDto.user_book_id;
+                // every later sync matches it directly, even if its title is edited. A
+                // supplemental source has its own Readwise id, which must not be taken:
+                // it would stop the book's own source matching by id.
+                if (category == "books")
+                {
+                    match.Book.ReadwiseBookId ??= bookDto.user_book_id;
+                }
                 return match;
             }
 
@@ -682,20 +691,44 @@ namespace MyMediaVerse.Application.Services
                 return match;
             }
 
-            var category = bookDto.category?.ToLowerInvariant();
-            if (category != "books" || string.IsNullOrWhiteSpace(bookDto.title))
+            if (string.IsNullOrWhiteSpace(bookDto.title))
             {
-                if (category == "articles")
-                {
-                    _logger.LogDebug("Could not link highlights to article. Source URL: {SourceUrl}, Title: {Title}",
-                        bookDto.source_url, bookDto.title);
-                }
                 return match;
             }
 
-            if (stubBooksThisRun.TryGetValue(bookDto.user_book_id, out var alreadyCreated))
+            if (stubsThisRun.TryGetValue(bookDto.user_book_id, out var alreadyCreated))
             {
-                return new HighlightLinkMatcher.Match { Book = alreadyCreated };
+                return alreadyCreated switch
+                {
+                    Book book => new HighlightLinkMatcher.Match { Book = book },
+                    Article article => new HighlightLinkMatcher.Match { Article = article },
+                    _ => match
+                };
+            }
+
+            if (category == "articles")
+            {
+                if (!IsStubArticleSource(bookDto))
+                {
+                    _logger.LogDebug("Could not link highlights to article. Source URL: {SourceUrl}, Title: {Title}",
+                        bookDto.source_url, bookDto.title);
+                    return match;
+                }
+
+                var stubArticle = CreateStubArticle(bookDto);
+                _context.Add(stubArticle);
+                stubsThisRun[bookDto.user_book_id] = stubArticle;
+                result.StubArticlesCreatedCount++;
+
+                _logger.LogInformation("Created stub article {ArticleId} for Readwise source {ReadwiseBookId} ({Title}, from {Source})",
+                    stubArticle.Id, bookDto.user_book_id, stubArticle.Title, bookDto.source);
+
+                return new HighlightLinkMatcher.Match { Article = stubArticle };
+            }
+
+            if (category != "books")
+            {
+                return match;
             }
 
             var asin = bookDto.asin?.Trim();
@@ -715,13 +748,59 @@ namespace MyMediaVerse.Application.Services
             };
 
             _context.Add(stub);
-            stubBooksThisRun[bookDto.user_book_id] = stub;
+            stubsThisRun[bookDto.user_book_id] = stub;
             result.StubBooksCreatedCount++;
 
             _logger.LogInformation("Created stub book {BookId} for Readwise source {ReadwiseBookId} ({Title} by {Author})",
                 stub.Id, bookDto.user_book_id, stub.Title, stub.Author);
 
             return new HighlightLinkMatcher.Match { Book = stub };
+        }
+
+        /// <summary>
+        /// Article sources whose article was never saved anywhere MMV imports from: old
+        /// Instapaper and Medium highlights, and newsletters forwarded to Reader (an
+        /// emailed document has a mailto: source URL). Other unmatched articles (Reader web
+        /// documents, Highly) stay unlinked until their article is saved.
+        /// </summary>
+        internal static bool IsStubArticleSource(Shared.DTOs.Readwise.ReadwiseExportBookDto bookDto)
+        {
+            var source = bookDto.source?.ToLowerInvariant();
+            return source is "instapaper" or "medium" ||
+                (source == "reader" && IsEmailUrl(bookDto.source_url));
+        }
+
+        private static bool IsEmailUrl(string? url) =>
+            url != null && url.StartsWith("mailto:", StringComparison.OrdinalIgnoreCase);
+
+        internal const int MaxStubArticleAuthorLength = 200;
+
+        private static Article CreateStubArticle(Shared.DTOs.Readwise.ReadwiseExportBookDto bookDto)
+        {
+            // A newsletter's mailto: address isn't a page anyone can open, so it gets no link.
+            string? link = null;
+            if (!string.IsNullOrWhiteSpace(bookDto.source_url) && !IsEmailUrl(bookDto.source_url))
+            {
+                var normalized = UrlNormalizer.Normalize(bookDto.source_url);
+                link = normalized.Length <= 2000 ? normalized : null;
+            }
+
+            var author = bookDto.author?.Trim();
+            if (author?.Length > MaxStubArticleAuthorLength) author = author[..MaxStubArticleAuthorLength].TrimEnd();
+            var thumbnail = bookDto.cover_image_url?.Length <= 2000 ? bookDto.cover_image_url : null;
+
+            return new Article
+            {
+                Id = Guid.NewGuid(),
+                Title = bookDto.title.Trim(),
+                Author = string.IsNullOrEmpty(author) ? null : author,
+                Description = string.IsNullOrWhiteSpace(bookDto.summary) ? null : bookDto.summary.Trim(),
+                Link = link,
+                Thumbnail = thumbnail,
+                MediaType = MediaType.Article,
+                Status = Status.Completed,
+                DateAdded = DateTime.UtcNow
+            };
         }
 
         /// <summary>

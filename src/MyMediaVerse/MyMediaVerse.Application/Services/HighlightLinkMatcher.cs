@@ -59,8 +59,10 @@ namespace MyMediaVerse.Application.Services
                 }
             }
 
-            // Book highlights fall back to exact title + author
-            if (normalizedCategory == "books" &&
+            // Book highlights fall back to exact title + author. Supplementals (popular
+            // highlights Readwise adds for books in the library) go to the same book.
+            var isSupplemental = normalizedCategory == SupplementalsCategory;
+            if ((normalizedCategory == "books" || isSupplemental) &&
                 !string.IsNullOrEmpty(title) &&
                 !string.IsNullOrEmpty(author))
             {
@@ -76,7 +78,73 @@ namespace MyMediaVerse.Application.Services
                 }
             }
 
+            if (isSupplemental && !string.IsNullOrWhiteSpace(title))
+            {
+                var book = await FindSupplementalBookAsync(context, title, author);
+                if (book != null)
+                {
+                    return new Match { Book = book };
+                }
+            }
+
             return new Match();
+        }
+
+        public const string SupplementalsCategory = "supplementals";
+
+        /// <summary>
+        /// Readwise gives supplementals a short title ("The Woman Warrior") while the library
+        /// copy often carries a subtitle or series ("The Woman Warrior: Memoirs of ...",
+        /// "Binti (Binti, #1)"), and author names can be written either way round. Candidates
+        /// are books whose title equals the short title or extends it with ":" or " (", and
+        /// whose author contains the first author's surname. An exact title wins; otherwise
+        /// only a single candidate is accepted, so a book stored twice is never guessed at.
+        /// </summary>
+        private static async Task<Book?> FindSupplementalBookAsync(
+            IApplicationDbContext context, string title, string? author)
+        {
+            var surname = SurnameOf(author);
+            if (surname == null)
+            {
+                return null;
+            }
+
+            var loweredTitle = title.Trim().ToLower();
+            var colonPrefix = loweredTitle + ":";
+            var parenPrefix = loweredTitle + " (";
+
+            var candidates = await context.Books
+                .Where(b => b.Author != null && b.Author.ToLower().Contains(surname) &&
+                    (b.Title.ToLower() == loweredTitle ||
+                     b.Title.ToLower().StartsWith(colonPrefix) ||
+                     b.Title.ToLower().StartsWith(parenPrefix)))
+                .Take(10)
+                .ToListAsync();
+
+            var exact = candidates.Where(b => b.Title.Trim().ToLower() == loweredTitle).ToList();
+            if (exact.Count == 1)
+            {
+                return exact[0];
+            }
+
+            return exact.Count == 0 && candidates.Count == 1 ? candidates[0] : null;
+        }
+
+        /// <summary>
+        /// The first listed author's surname, lowercased: "Lois Lowry" → "lowry",
+        /// "Salerno, Steve" → "salerno", "Plato and Benjamin Jowett" → "plato".
+        /// </summary>
+        internal static string? SurnameOf(string? author)
+        {
+            if (string.IsNullOrWhiteSpace(author))
+            {
+                return null;
+            }
+
+            var first = author.Split(new[] { ",", " and ", "&", ";" }, StringSplitOptions.RemoveEmptyEntries)[0].Trim();
+            var words = first.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            var surname = words.Length == 0 ? null : words[^1].ToLower();
+            return surname is { Length: >= 2 } ? surname : null;
         }
 
         private static async Task<Article?> FindArticleByUrlsAsync(

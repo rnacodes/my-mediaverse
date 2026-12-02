@@ -152,6 +152,7 @@ namespace MyMediaVerse.Application.Services
             result.HighlightsLinked = highlightResult.LinkedCount;
             result.HighlightsDeleted = highlightResult.DeletedCount;
             result.BooksCreated = highlightResult.StubBooksCreatedCount;
+            result.StubArticlesCreated = highlightResult.StubArticlesCreatedCount;
             result.HighlightsMorePending = highlightResult.MorePending;
             result.HighlightsResumed = resume != null;
 
@@ -184,12 +185,12 @@ namespace MyMediaVerse.Application.Services
             _logger.LogInformation(
                 "Unified sync completed (success: {Success}). Articles: {ArticlesCreated} created, {ArticlesUpdated} updated. " +
                 "Highlights: {HighlightsCreated} created, {HighlightsUpdated} updated, {HighlightsLinked} linked. " +
-                "Stub books created: {BooksCreated}. " +
+                "Stub books created: {BooksCreated}, stub articles created: {StubArticlesCreated}. " +
                 "Window: {Source} since {Since}. Cursors advanced: reader={ReaderAdvanced}, highlights={HighlightsAdvanced}.",
                 result.Success,
                 result.ArticlesCreated, result.ArticlesUpdated,
                 result.HighlightsCreated, result.HighlightsUpdated, result.HighlightsLinked,
-                result.BooksCreated,
+                result.BooksCreated, result.StubArticlesCreated,
                 result.SyncWindowSource, result.SyncedSince?.ToString("u") ?? "n/a",
                 result.ReaderCursorAdvanced, result.HighlightsCursorAdvanced);
 
