@@ -256,6 +256,55 @@ namespace MyMediaVerse.UnitTests.Infrastructure
             await Assert.ThrowsAsync<HttpRequestException>(() => _googleBooksApiClient.SearchBooksAsync(query));
         }
 
+        private const string DailyQuotaBody = """
+            {"error":{"code":429,"message":"Quota exceeded for quota metric 'Queries' and limit 'Queries per day'.",
+              "details":[{"metadata":{"quota_unit":"1/d/{project}","quota_limit":"defaultPerDayPerProject"}}]}}
+            """;
+
+        private const string PerMinuteQuotaBody = """
+            {"error":{"code":429,"message":"Quota exceeded for quota metric 'Queries' and limit 'Queries per minute'.",
+              "details":[{"metadata":{"quota_unit":"1/min/{project}","quota_limit":"defaultPerMinutePerProject"}}]}}
+            """;
+
+        private bool LoggedAtLevel(LogLevel level) =>
+            _mockLogger.ReceivedCalls().Any(call =>
+                call.GetMethodInfo().Name == nameof(ILogger.Log)
+                && call.GetArguments()[0] is LogLevel logged
+                && logged == level);
+
+        [Fact]
+        public async Task SearchBooksAsync_WhenDailyLimitReached_ThrowsDailyLimitAndLogsNoError()
+        {
+            _mockHttpMessageHandler.RespondWith(HttpStatusCode.TooManyRequests, DailyQuotaBody);
+
+            await Assert.ThrowsAsync<GoogleBooksDailyLimitException>(() => _googleBooksApiClient.SearchBooksAsync("test book"));
+
+            // Errors go to Sentry; the expected daily limit must not.
+            LoggedAtLevel(LogLevel.Error).Should().BeFalse();
+            LoggedAtLevel(LogLevel.Warning).Should().BeTrue();
+        }
+
+        [Fact]
+        public async Task GetVolumeByIdAsync_WhenDailyLimitReached_ThrowsDailyLimitAndLogsNoError()
+        {
+            _mockHttpMessageHandler.RespondWith(HttpStatusCode.TooManyRequests, DailyQuotaBody);
+
+            await Assert.ThrowsAsync<GoogleBooksDailyLimitException>(() => _googleBooksApiClient.GetVolumeByIdAsync("abc123"));
+
+            LoggedAtLevel(LogLevel.Error).Should().BeFalse();
+        }
+
+        [Fact]
+        public async Task SearchBooksAsync_WhenPerMinuteLimitReached_KeepsTheOrdinaryErrorPath()
+        {
+            _mockHttpMessageHandler.RespondWith(HttpStatusCode.TooManyRequests, PerMinuteQuotaBody);
+
+            var ex = await Assert.ThrowsAsync<HttpRequestException>(() => _googleBooksApiClient.SearchBooksAsync("test book"));
+
+            ex.StatusCode.Should().Be(HttpStatusCode.TooManyRequests);
+            LoggedAtLevel(LogLevel.Error).Should().BeTrue();
+        }
+
         [Fact]
         public async Task GetVolumeByIdAsync_WithNotFound_ReturnsNull()
         {

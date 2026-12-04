@@ -47,6 +47,13 @@ namespace MyMediaVerse.DTOs
         /// Lets a nightly run cover just the new books; omit it to check the whole library.
         /// </summary>
         public DateTime? ChangedSince { get; set; }
+
+        /// <summary>
+        /// Optional: check only these books (1-10000 ids). Omit it to check every book with a
+        /// Google Books or Open Library id. After a run stops at the Google Books daily limit,
+        /// send its uncheckedBookIds here to pick up where it stopped.
+        /// </summary>
+        public List<Guid>? BookIds { get; set; }
     }
 
     /// <summary>
@@ -91,6 +98,13 @@ namespace MyMediaVerse.DTOs
         public int BatchesRun { get; set; }
         public int RemainingBooks { get; set; }
         public bool WasCancelled { get; set; }
+
+        /// <summary>True when a batch stopped at the Google Books daily limit, which ends the run.</summary>
+        public bool DailyLimitReached { get; set; }
+
+        /// <summary>Distinct ids of the books whose lookup failed in any batch.</summary>
+        public List<Guid> FailedBookIds { get; set; } = new List<Guid>();
+
         public List<string> Errors { get; set; } = new List<string>();
 
         public string? ErrorMessage { get; set; }

@@ -122,6 +122,18 @@ namespace MyMediaVerse.Shared.Interfaces
         public int FailedCount { get; set; }
 
         /// <summary>
+        /// Ids of the books counted in <see cref="FailedCount"/>, so a caller looping over runs can
+        /// count each failing book once instead of once per run.
+        /// </summary>
+        public List<Guid> FailedBookIds { get; set; } = new List<Guid>();
+
+        /// <summary>
+        /// True when Google Books reported its daily limit used up and the run stopped early. The
+        /// book that hit the limit is not counted or stamped, so it goes first on the next run.
+        /// </summary>
+        public bool DailyLimitReached { get; set; }
+
+        /// <summary>
         /// Number of books skipped because they had no lookup key by the time they were processed.
         /// </summary>
         public int SkippedCount { get; set; }

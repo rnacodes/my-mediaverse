@@ -5,6 +5,7 @@ using MyMediaVerse.Application.Interfaces;
 using MyMediaVerse.Application.Utilities;
 using MyMediaVerse.Domain.Entities;
 using MyMediaVerse.Shared.DTOs.GoogleBooks;
+using MyMediaVerse.Shared.Exceptions;
 using MyMediaVerse.Shared.Interfaces;
 
 namespace MyMediaVerse.Infrastructure.Services.Enrichment
@@ -119,6 +120,7 @@ namespace MyMediaVerse.Infrastructure.Services.Enrichment
 
                 _logger.LogInformation("Starting book description enrichment for {Count} books", booksToEnrich.Count);
 
+                var handled = 0;
                 foreach (var book in booksToEnrich)
                 {
                     if (cancellationToken.IsCancellationRequested)
@@ -155,12 +157,22 @@ namespace MyMediaVerse.Infrastructure.Services.Enrichment
                     {
                         throw;
                     }
+                    catch (GoogleBooksDailyLimitException)
+                    {
+                        // Every later lookup would fail too. This book is left unstamped and
+                        // uncounted so it is first in line once the quota resets.
+                        result.DailyLimitReached = true;
+                        break;
+                    }
                     catch (Exception ex)
                     {
                         result.FailedCount++;
+                        result.FailedBookIds.Add(book.Id);
                         result.Errors.Add($"Failed to enrich '{book.Title}': {ex.Message}");
                         _logger.LogWarning(ex, "Failed to enrich description for book: {Title}", book.Title);
                     }
+
+                    handled++;
 
                     // Rate limiting: delay between API calls
                     if (delayBetweenCallsMs > 0)
@@ -172,7 +184,15 @@ namespace MyMediaVerse.Infrastructure.Services.Enrichment
                 // Save all changes, including ids filled on books that still have no description.
                 await _context.SaveChangesAsync(cancellationToken);
 
-                if (result.FailedCount > 0)
+                if (result.DailyLimitReached)
+                {
+                    // Only the books actually looked up count as processed.
+                    result.TotalProcessed = handled;
+                    result.WarningMessage = $"Google Books daily limit reached after {handled} books; the rest wait for the quota to reset"
+                        + (result.FailedCount > 0 ? $" ({result.FailedCount} lookups failed before that)" : "");
+                    _logger.LogWarning("Book description enrichment stopped at the Google Books daily limit after {Handled} books", handled);
+                }
+                else if (result.FailedCount > 0)
                 {
                     result.WarningMessage = $"{result.FailedCount} of {result.TotalProcessed} book lookups failed";
                 }
@@ -251,6 +271,11 @@ namespace MyMediaVerse.Infrastructure.Services.Enrichment
                         _logger.LogInformation("Successfully enriched {Title}: filled {Fields}", book.Title, string.Join(", ", outcome.FilledFields));
                         return result;
                 }
+            }
+            catch (GoogleBooksDailyLimitException ex)
+            {
+                result.ErrorMessage = ex.Message;
+                _logger.LogWarning("Could not enrich book {BookId}: Google Books daily limit reached", bookId);
             }
             catch (Exception ex)
             {

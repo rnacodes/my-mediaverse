@@ -198,5 +198,36 @@ namespace MyMediaVerse.IntegrationTests.Api
         }
 
         #endregion
+
+        #region RefreshAuthors
+
+        [Fact]
+        public async Task RefreshAuthors_EmptyBookIds_ReturnsBadRequest()
+        {
+            await _client.AuthenticateAsync();
+
+            // An empty list must not quietly become a run over every book.
+            var response = await _client.PostAsJsonAsync("/api/bookenrichment/refresh-authors", new { bookIds = Array.Empty<Guid>() });
+
+            response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        }
+
+        [Fact]
+        public async Task RefreshAuthors_WithBookIds_ChecksOnlyThoseAndReportsLimitFields()
+        {
+            await _client.AuthenticateAsync();
+
+            var response = await _client.PostAsJsonAsync("/api/bookenrichment/refresh-authors",
+                new { delayBetweenCallsMs = 0, bookIds = new[] { Guid.NewGuid() } });
+
+            response.StatusCode.Should().Be(HttpStatusCode.OK);
+            var result = await response.Content.ReadFromJsonAsync<JsonElement>(_jsonOptions);
+            result.GetProperty("totalChecked").GetInt32().Should().Be(0);
+            result.GetProperty("dailyLimitReached").GetBoolean().Should().BeFalse();
+            result.GetProperty("uncheckedBookIds").GetArrayLength().Should().Be(0);
+            result.GetProperty("failedBookIds").GetArrayLength().Should().Be(0);
+        }
+
+        #endregion
     }
 }

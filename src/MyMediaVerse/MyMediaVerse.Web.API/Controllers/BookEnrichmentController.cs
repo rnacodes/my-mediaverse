@@ -198,6 +198,7 @@ namespace MyMediaVerse.Web.API.Controllers
                     summary.TotalNotFound += result.NotFoundCount;
                     summary.TotalFailed += result.FailedCount;
                     summary.TotalProcessed += result.TotalProcessed;
+                    summary.FailedBookIds.AddRange(result.FailedBookIds.Where(id => !summary.FailedBookIds.Contains(id)));
                     summary.Errors.AddRange(result.Errors.Take(10)); // Limit errors collected
                     summary.BatchesRun++;
 
@@ -211,6 +212,13 @@ namespace MyMediaVerse.Web.API.Controllers
                     if (result.WasCancelled)
                     {
                         summary.WasCancelled = true;
+                        break;
+                    }
+
+                    if (result.DailyLimitReached)
+                    {
+                        // Nothing more can succeed until Google's quota resets.
+                        summary.DailyLimitReached = true;
                         break;
                     }
 
@@ -232,9 +240,13 @@ namespace MyMediaVerse.Web.API.Controllers
                 summary.RemainingBooks = pendingCount;
                 summary.Errors = summary.Errors.Take(20).ToList();
 
-                if (summary.TotalFailed > 0)
+                if (summary.DailyLimitReached)
                 {
-                    summary.WarningMessage = $"{summary.TotalFailed} of {summary.TotalProcessed} book lookups failed";
+                    summary.WarningMessage = $"Google Books daily limit reached after {summary.TotalProcessed} books; {pendingCount} still pending";
+                }
+                else if (summary.FailedBookIds.Count > 0)
+                {
+                    summary.WarningMessage = $"{summary.FailedBookIds.Count} books failed to look up";
                 }
 
                 _logger.LogInformation(
@@ -277,8 +289,10 @@ namespace MyMediaVerse.Web.API.Controllers
         /// each book up again by its Google Books volume id (or Open Library key) and replaces the
         /// Author only when it is exactly the source's first author, so hand-edited authors stay.
         /// Reindexes when anything changed, since the author is searchable.
+        /// Stops at the Google Books daily limit and returns the unchecked book ids, which the next
+        /// run can send as bookIds to resume.
         /// </summary>
-        /// <param name="request">Optional pacing, limit and changedSince window for the run</param>
+        /// <param name="request">Optional pacing, limit, changedSince window and book id list for the run</param>
         [HttpPost("refresh-authors")]
         public async Task<ActionResult<BookAuthorRefreshResult>> RefreshAuthors(
             [FromBody] RefreshAuthorsRequest? request = null)
@@ -296,8 +310,15 @@ namespace MyMediaVerse.Web.API.Controllers
                 return BadRequest(new { error = "MaxBooks must be between 1 and 10000" });
             }
 
+            var bookIds = request?.BookIds;
+            if (bookIds != null && (bookIds.Count < 1 || bookIds.Count > 10000))
+            {
+                // An empty list must not quietly mean "every book".
+                return BadRequest(new { error = "BookIds must hold between 1 and 10000 ids; omit it to check every book" });
+            }
+
             var (result, updatedIds) = await _authorRefreshService.RefreshAuthorsAsync(
-                delayMs, maxBooks, request?.ChangedSince, HttpContext.RequestAborted);
+                delayMs, maxBooks, request?.ChangedSince, bookIds, HttpContext.RequestAborted);
 
             if (!result.Success)
             {

@@ -10,7 +10,7 @@ namespace MyMediaVerse.Infrastructure.Clients.Google
     /// failures (HTTP 429 rate limiting and 5xx) with exponential backoff, honoring the
     /// <c>Retry-After</c> header when present.
     ///
-    /// An exhausted daily quota or HTTP 403 are not not retried.
+    /// An exhausted daily quota and HTTP 403 are not retried.
     /// </summary>
     public static class GoogleBooksResilience
     {
@@ -46,9 +46,10 @@ namespace MyMediaVerse.Infrastructure.Clients.Google
 
         /// <summary>
         /// True when a 429 body says a per-day quota ran out. An unreadable or unrecognized
-        /// body counts as an ordinary throttle, so it is still retried.
+        /// body counts as an ordinary throttle, so it is still retried. The client uses the same
+        /// check to tell callers the daily limit is reached.
         /// </summary>
-        private static async Task<bool> IsDailyQuotaExhaustedAsync(HttpResponseMessage response, CancellationToken cancellationToken)
+        public static async Task<bool> IsDailyQuotaExhaustedAsync(HttpResponseMessage response, CancellationToken cancellationToken)
         {
             try
             {

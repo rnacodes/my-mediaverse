@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging;
 using MyMediaVerse.Application.Interfaces;
 using MyMediaVerse.Application.Utilities;
 using MyMediaVerse.Domain.Entities;
+using MyMediaVerse.Shared.Exceptions;
 using MyMediaVerse.Shared.Interfaces;
 
 namespace MyMediaVerse.Infrastructure.Services.Enrichment
@@ -37,6 +38,7 @@ namespace MyMediaVerse.Infrastructure.Services.Enrichment
             int delayBetweenCallsMs = 500,
             int maxBooks = 5000,
             DateTime? changedSince = null,
+            IReadOnlyCollection<Guid>? bookIds = null,
             CancellationToken cancellationToken = default)
         {
             var result = new BookAuthorRefreshResult { StartedAt = DateTime.UtcNow };
@@ -56,6 +58,12 @@ namespace MyMediaVerse.Infrastructure.Services.Enrichment
                     query = query.Where(b => b.DateAdded >= sinceUtc || (b.EnrichedAt != null && b.EnrichedAt >= sinceUtc));
                 }
 
+                if (bookIds != null)
+                {
+                    var ids = bookIds.Distinct().ToList();
+                    query = query.Where(b => ids.Contains(b.Id));
+                }
+
                 var books = await query
                     .OrderBy(b => b.Id)
                     .Take(maxBooks)
@@ -64,8 +72,9 @@ namespace MyMediaVerse.Infrastructure.Services.Enrichment
                 _logger.LogInformation("Refreshing authors for {Count} books with a Google Books or Open Library id", books.Count);
 
                 var pendingSaves = 0;
-                foreach (var book in books)
+                for (var index = 0; index < books.Count; index++)
                 {
+                    var book = books[index];
                     if (cancellationToken.IsCancellationRequested)
                     {
                         result.WasCancelled = true;
@@ -105,15 +114,26 @@ namespace MyMediaVerse.Infrastructure.Services.Enrichment
                             }
                         }
                     }
+                    catch (GoogleBooksDailyLimitException)
+                    {
+                        // Every later Google lookup would fail too. Hand back the books not yet
+                        // checked (this one included) so the next run can resume with them.
+                        result.TotalChecked--;
+                        result.DailyLimitReached = true;
+                        result.UncheckedBookIds = books.Skip(index).Select(b => b.Id).ToList();
+                        break;
+                    }
                     catch (IncompleteAuthorListException ex)
                     {
                         result.FailedCount++;
+                        result.FailedBookIds.Add(book.Id);
                         AddError(result, $"{book.Title}: {ex.Message}");
                     }
                     catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
                     {
                         _logger.LogWarning(ex, "Author lookup failed for book {BookId} ({Title})", book.Id, book.Title);
                         result.FailedCount++;
+                        result.FailedBookIds.Add(book.Id);
                         AddError(result, $"{book.Title}: lookup failed");
                     }
 
@@ -143,7 +163,15 @@ namespace MyMediaVerse.Infrastructure.Services.Enrichment
                     await _context.SaveChangesAsync(CancellationToken.None);
                 }
 
-                if (result.FailedCount > 0)
+                if (result.DailyLimitReached)
+                {
+                    result.WarningMessage = $"Google Books daily limit reached after {result.TotalChecked} books; {result.UncheckedBookIds.Count} not checked"
+                        + (result.FailedCount > 0 ? $" ({result.FailedCount} lookups failed before that)" : "");
+                    _logger.LogWarning(
+                        "Author refresh stopped at the Google Books daily limit; {Unchecked} books not checked",
+                        result.UncheckedBookIds.Count);
+                }
+                else if (result.FailedCount > 0)
                 {
                     result.WarningMessage = $"{result.FailedCount} of {result.TotalChecked} author lookups failed";
                 }

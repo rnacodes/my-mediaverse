@@ -5,6 +5,7 @@ using NSubstitute.ExceptionExtensions;
 using MyMediaVerse.Domain.Entities;
 using MyMediaVerse.Infrastructure.Services.Enrichment;
 using MyMediaVerse.Shared.DTOs.GoogleBooks;
+using MyMediaVerse.Shared.Exceptions;
 using MyMediaVerse.Shared.Interfaces;
 using MyMediaVerse.UnitTests.TestData;
 using MyMediaVerse.UnitTests.TestHelpers;
@@ -579,6 +580,73 @@ namespace MyMediaVerse.UnitTests.Infrastructure
 
             result.Success.Should().BeTrue("a single-book request always looks the book up");
             Context.Books.First(b => b.Id == book.Id).LastEnrichmentAttemptAt.Should().BeAfter(DateTime.UtcNow.AddMinutes(-1));
+        }
+
+        #endregion
+
+        #region Google Books daily limit
+
+        private async Task<(Book First, Book Second, Book Third)> SeedThreeInOrder()
+        {
+            var first = await SeedBook("First", isbn: "9780000000001");
+            first.DateAdded = DateTime.UtcNow.AddDays(-3);
+            var second = await SeedBook("Second", isbn: "9780000000002");
+            second.DateAdded = DateTime.UtcNow.AddDays(-2);
+            var third = await SeedBook("Third", isbn: "9780000000003");
+            third.DateAdded = DateTime.UtcNow.AddDays(-1);
+            await Context.SaveChangesAsync();
+            return (first, second, third);
+        }
+
+        [Fact]
+        public async Task EnrichBooksWithoutDescriptionsAsync_DailyLimit_StopsAndKeepsEarlierWork()
+        {
+            var (first, second, _) = await SeedThreeInOrder();
+            IsbnLookupReturns("9780000000001", Volume());
+            _mockGoogleBooksClient.SearchBooksByISBNAsync("9780000000002").Throws(new GoogleBooksDailyLimitException());
+
+            var (report, changedIds) = await _service.EnrichBooksWithoutDescriptionsAsync(batchSize: 10, delayBetweenCallsMs: 0);
+
+            report.Success.Should().BeTrue();
+            report.DailyLimitReached.Should().BeTrue();
+            report.TotalProcessed.Should().Be(1);
+            report.EnrichedCount.Should().Be(1);
+            report.FailedCount.Should().Be(0, "the daily limit is not a per-book failure");
+            report.FailedBookIds.Should().BeEmpty();
+            report.WarningMessage.Should().Contain("daily limit");
+            changedIds.Should().BeEquivalentTo(new[] { first.Id });
+
+            // No call is spent on the book after the limit.
+            await _mockGoogleBooksClient.DidNotReceive().SearchBooksByISBNAsync("9780000000003");
+            Context.Books.First(b => b.Id == first.Id).Description.Should().NotBeNullOrEmpty();
+            Context.Books.First(b => b.Id == second.Id).LastEnrichmentAttemptAt.Should().BeNull(
+                "the book that hit the limit goes first once the quota resets");
+        }
+
+        [Fact]
+        public async Task EnrichBooksWithoutDescriptionsAsync_LookupError_ReportsTheFailedBookId()
+        {
+            var (first, _, _) = await SeedThreeInOrder();
+            _mockGoogleBooksClient.SearchBooksByISBNAsync(Arg.Any<string>()).Returns(Results());
+            _mockGoogleBooksClient.SearchBooksByISBNAsync("9780000000001").Throws(new HttpRequestException("boom"));
+
+            var (report, _) = await _service.EnrichBooksWithoutDescriptionsAsync(batchSize: 10, delayBetweenCallsMs: 0);
+
+            report.DailyLimitReached.Should().BeFalse();
+            report.FailedCount.Should().Be(1);
+            report.FailedBookIds.Should().BeEquivalentTo(new[] { first.Id });
+        }
+
+        [Fact]
+        public async Task EnrichBookByIdAsync_DailyLimit_ReportsTheLimit()
+        {
+            var book = await SeedBook(isbn: "9780000000001");
+            _mockGoogleBooksClient.SearchBooksByISBNAsync("9780000000001").Throws(new GoogleBooksDailyLimitException());
+
+            var result = await _service.EnrichBookByIdAsync(book.Id);
+
+            result.Success.Should().BeFalse();
+            result.ErrorMessage.Should().Contain("daily limit");
         }
 
         #endregion

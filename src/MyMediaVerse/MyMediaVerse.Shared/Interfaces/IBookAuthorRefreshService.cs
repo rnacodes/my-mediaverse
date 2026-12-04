@@ -15,12 +15,17 @@ namespace MyMediaVerse.Shared.Interfaces
         /// When set, only books added (DateAdded) or matched to Google Books (EnrichedAt) on or after
         /// this time are checked. Null checks every book with a source id.
         /// </param>
+        /// <param name="bookIds">
+        /// When set, only these books are checked (combined with <paramref name="changedSince"/> if
+        /// both are given). Null checks every book with a source id.
+        /// </param>
         /// <param name="cancellationToken">Stops the run; changes made so far are kept.</param>
         /// <returns>The run's report, plus the ids of the books whose author was replaced.</returns>
         Task<ChangedItemsResult<BookAuthorRefreshResult>> RefreshAuthorsAsync(
             int delayBetweenCallsMs = 500,
             int maxBooks = 5000,
             DateTime? changedSince = null,
+            IReadOnlyCollection<Guid>? bookIds = null,
             CancellationToken cancellationToken = default);
     }
 
@@ -51,6 +56,20 @@ namespace MyMediaVerse.Shared.Interfaces
 
         /// <summary>Books whose lookup threw (network, API error) or returned an incomplete author list.</summary>
         public int FailedCount { get; set; }
+
+        /// <summary>Ids of the books counted in <see cref="FailedCount"/>.</summary>
+        public List<Guid> FailedBookIds { get; set; } = new List<Guid>();
+
+        /// <summary>
+        /// True when Google Books reported its daily limit used up and the run stopped early.
+        /// </summary>
+        public bool DailyLimitReached { get; set; }
+
+        /// <summary>
+        /// When the run stopped at the daily limit: the books it did not get to, including the one
+        /// that hit the limit. Send them as the next run's book id list to resume where this one stopped.
+        /// </summary>
+        public List<Guid> UncheckedBookIds { get; set; } = new List<Guid>();
 
         /// <summary>Up to 20 per-book error messages.</summary>
         public List<string> Errors { get; set; } = new List<string>();

@@ -63,12 +63,18 @@ namespace MyMediaVerse.Infrastructure.Clients.Google
                     query, startIndex, maxResults);
 
                 var response = await _httpClient.GetAsync(fullUrl);
+                await ThrowIfDailyLimitReachedAsync(response);
                 response.EnsureSuccessStatusCode();
 
                 var jsonContent = await response.Content.ReadAsStringAsync();
                 var result = JsonSerializer.Deserialize<GoogleBooksSearchResultDto>(jsonContent, _jsonOptions);
 
                 return result ?? new GoogleBooksSearchResultDto();
+            }
+            catch (GoogleBooksDailyLimitException)
+            {
+                // Expected once a day on big runs; logged as a warning, so it stays out of Sentry.
+                throw;
             }
             catch (Exception ex)
             {
@@ -115,6 +121,7 @@ namespace MyMediaVerse.Infrastructure.Clients.Google
                     return null;
                 }
 
+                await ThrowIfDailyLimitReachedAsync(response);
                 response.EnsureSuccessStatusCode();
 
                 var jsonContent = await response.Content.ReadAsStringAsync();
@@ -125,10 +132,28 @@ namespace MyMediaVerse.Infrastructure.Clients.Google
                 _logger.LogWarning("Volume not found for ID: {VolumeId}", volumeId);
                 return null;
             }
+            catch (GoogleBooksDailyLimitException)
+            {
+                throw;
+            }
             catch (Exception ex)
             {
                 _logger.LogError(ex, "Error getting Google Books volume for ID: {VolumeId}", volumeId);
                 throw;
+            }
+        }
+
+        /// <summary>
+        /// Turns Google's "daily quota used up" 429 into <see cref="GoogleBooksDailyLimitException"/>
+        /// so batch callers can stop. Other 429s keep the ordinary error path.
+        /// </summary>
+        private async Task ThrowIfDailyLimitReachedAsync(HttpResponseMessage response)
+        {
+            if (response.StatusCode == System.Net.HttpStatusCode.TooManyRequests
+                && await GoogleBooksResilience.IsDailyQuotaExhaustedAsync(response, CancellationToken.None))
+            {
+                _logger.LogWarning("Google Books daily limit reached");
+                throw new GoogleBooksDailyLimitException();
             }
         }
 
