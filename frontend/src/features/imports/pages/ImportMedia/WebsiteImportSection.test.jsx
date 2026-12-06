@@ -18,7 +18,8 @@ describe('WebsiteImportSection', () => {
 
     expect(screen.getByText(/import a bookmarks file/i)).toBeInTheDocument();
     expect(screen.getByTestId('bookmark-dropzone')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /choose file/i })).toBeInTheDocument();
+    expect(screen.getByTestId('bookmark-csv-dropzone')).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: /choose file/i })).toHaveLength(2);
   });
 
   it('links to the single-URL and paste tabs of the import page', async () => {

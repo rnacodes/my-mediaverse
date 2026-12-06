@@ -12,8 +12,9 @@ namespace MyMediaVerse.Application.Services
     /// Bulk website intake. Each bookmark is normalized and keyed exactly like the single-URL
     /// paths, so a URL that is already in the library (in any scheme or tracking-parameter
     /// variant) is matched rather than duplicated; a match gains any topics the import carries
-    /// and nothing else. New rows are saved as stubs (title, URL, domain, date, topics) with
-    /// <c>EnrichedAt</c> left null so the enrichment run picks them up.
+    /// and nothing else. New rows are saved as stubs (title, URL, domain, date, topics, plus the
+    /// excerpt and note when the export carries them) with <c>EnrichedAt</c> left null so the
+    /// enrichment run picks them up.
     /// </summary>
     public class WebsiteBulkImportService : IWebsiteBulkImportService
     {
@@ -159,6 +160,8 @@ namespace MyMediaVerse.Application.Services
                             website = new Website
                             {
                                 Title = TitleFor(candidate),
+                                Description = candidate.Bookmark.Description,
+                                Notes = candidate.Bookmark.Note,
                                 Link = candidate.Link,
                                 UrlKey = candidate.Key,
                                 Domain = candidate.Domain,

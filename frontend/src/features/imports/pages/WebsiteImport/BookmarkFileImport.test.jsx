@@ -43,8 +43,34 @@ describe('BookmarkFileImport', () => {
       target: { files: [new File(['x'], 'notes.txt', { type: 'text/plain' })] },
     });
 
-    expect(screen.getByText(/please choose a bookmarks file/i)).toBeInTheDocument();
+    expect(screen.getByText(/not an \.html file.*csv box/i)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /^preview$/i })).toBeDisabled();
+  });
+
+  it('shows one drop box for HTML and one for CSV', () => {
+    const { container } = renderWithProviders(<BookmarkFileImport />, { route: '/import-website?tab=file' });
+
+    expect(within(screen.getByTestId('bookmark-dropzone')).getByText('Bookmarks HTML file')).toBeInTheDocument();
+    expect(within(screen.getByTestId('bookmark-csv-dropzone')).getByText('Bookmarks CSV file')).toBeInTheDocument();
+    expect(container.querySelector('#bookmark-file-input')).toHaveAttribute('accept', '.html,.htm');
+    expect(container.querySelector('#bookmark-csv-input')).toHaveAttribute('accept', '.csv');
+  });
+
+  it('previews a CSV picked in the CSV box, and turns away an HTML file there', async () => {
+    server.use(http.post(`${API_BASE}/website/from-bookmark-file/preview`, () => HttpResponse.json(PREVIEW)));
+    const { user, container } = renderWithProviders(<BookmarkFileImport />, { route: '/import-website?tab=file' });
+    const csvInput = container.querySelector('#bookmark-csv-input');
+
+    await user.upload(csvInput, new File(['url,title\nhttps://example.com/a,A'], 'raindrop.csv', { type: 'text/csv' }));
+    expect(screen.getByText(/raindrop\.csv/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /^preview$/i }));
+    expect(await screen.findByTestId('bookmark-preview')).toBeInTheDocument();
+
+    // user.upload honors the accept attribute, so the wrong file goes in through a raw change event.
+    fireEvent.change(csvInput, { target: { files: [bookmarkFile()] } });
+    expect(screen.getByText(/not a \.csv file.*html box/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^preview$/i })).toBeDisabled();
+    expect(screen.queryByTestId('bookmark-preview')).not.toBeInTheDocument();
   });
 
   it('previews the file and shows counts, folders and the first entries', async () => {

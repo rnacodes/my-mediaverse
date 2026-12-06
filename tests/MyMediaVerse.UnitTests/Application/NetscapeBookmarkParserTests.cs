@@ -146,10 +146,10 @@ namespace MyMediaVerse.UnitTests.Application
             result.Bookmarks[0].AddedAt.Should().Be(DateTimeOffset.FromUnixTimeSeconds(1725000000).UtcDateTime);
             result.Bookmarks[0].Title.Should().Be("Palette tool", "the <DD> excerpt is not part of the title");
             result.Bookmarks[1].Tags.Should().Equal("typography");
-            result.Bookmarks[2].FolderPath.Should().Equal(new[] { "Unsorted" }, "Raindrop's Unsorted is a user-visible collection, not a browser container");
+            result.Bookmarks[2].FolderPath.Should().BeEmpty("Raindrop's Unsorted collection is a catch-all, so it does not become a topic");
             result.Bookmarks[2].Tags.Should().BeEmpty("an empty TAGS attribute yields no tags");
 
-            result.Folders.Should().Equal("Design", "Unsorted");
+            result.Folders.Should().Equal("Design");
         }
 
         [Fact]

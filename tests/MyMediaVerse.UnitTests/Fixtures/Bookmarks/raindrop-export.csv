@@ -1,0 +1,9 @@
+﻿id,title,note,excerpt,url,folder,tags,created,cover,highlights,favorite
+1001,Palette tool,,"Pick colors that work together.
+Second line of the excerpt, with a comma.",https://example.com/palette,Design / Color,"color, ui",2024-08-30T06:40:00.000Z,https://example.com/palette.png,,false
+1002,Skeptic's guide,Read the intro first,,https://example.com/skeptic,Atheism/Skepticism,,2023-11-14T22:13:20.000Z,,,false
+1003,Nested slash,,,https://example.com/compsci,Programming and Web Development / CompSci/Other Languages,,2024-01-02T03:04:05.000Z,,,false
+1004,Read later,,,https://example.com/later,Unsorted,,2025-12-22T23:47:18.598Z,,,false
+1005,"Quoted, title",,,https://example.com/quoted,,podcast,,,,false
+1006,No link,,,,Design,,2024-01-01T00:00:00.000Z,,,false
+1007,Bookmarklet,,,javascript:alert(1),Design,,2024-01-01T00:00:00.000Z,,,false

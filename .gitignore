@@ -686,6 +686,7 @@ info/
 scripts/temp-batches/
 *.csv
 !scripts/example-mixed-media.csv
+!tests/MyMediaVerse.UnitTests/Fixtures/**/*.csv
 for-claude/
 nul
 bash.exe.stackdump

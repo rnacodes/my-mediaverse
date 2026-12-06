@@ -128,6 +128,28 @@ namespace MyMediaVerse.UnitTests.Application
         }
 
         [Fact]
+        public async Task ImportAsync_CopiesExcerptAndNote_OntoNewStubs_ButNotOntoExistingWebsites()
+        {
+            var existing = await SeedWebsite("https://example.com/known");
+            var parsed = Parsed(
+                new ParsedBookmark("https://example.com/new", "New", null, Array.Empty<string>(), Array.Empty<string>(),
+                    Description: "A saved excerpt.", Note: "My own note."),
+                new ParsedBookmark("https://example.com/known", "Known", null, Array.Empty<string>(), Array.Empty<string>(),
+                    Description: "An excerpt that must not land.", Note: "A note that must not land."));
+
+            var result = await Import(parsed);
+
+            result.CreatedCount.Should().Be(1);
+            var created = await Context.Websites.AsNoTracking().SingleAsync(w => w.Link == "https://example.com/new");
+            created.Description.Should().Be("A saved excerpt.");
+            created.Notes.Should().Be("My own note.");
+
+            var kept = await Reload(existing.Id);
+            kept.Description.Should().Be(existing.Description, "a match gains only topics");
+            kept.Notes.Should().Be(existing.Notes);
+        }
+
+        [Fact]
         public async Task ImportAsync_FallsBackToTheDomainAsTitle_AndToNowAsDateAdded()
         {
             var before = DateTime.UtcNow.AddSeconds(-1);
