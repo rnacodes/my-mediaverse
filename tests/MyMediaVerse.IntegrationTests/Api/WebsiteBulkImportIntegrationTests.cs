@@ -185,10 +185,48 @@ namespace MyMediaVerse.IntegrationTests.Api
         [Fact]
         public async Task ImportBookmarkFile_WithAnUnrecognizedFile_ReturnsBadRequestErrorObject()
         {
-            var response = await _client.PostAsync("/api/website/from-bookmark-file", BookmarkForm("url,title\nhttps://example.com,x", "export.csv", "text/csv"));
+            // A CSV with no URL column (a Goodreads export, say) is not claimed by the CSV parser.
+            var response = await _client.PostAsync("/api/website/from-bookmark-file", BookmarkForm("Book Id,Title,Author\n1,Dune,Frank Herbert", "goodreads.csv", "text/csv"));
 
             response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
             (await ReadJson(response)).GetProperty("error").GetString().Should().Contain("bookmark export");
+        }
+
+        [Fact]
+        public async Task PreviewBookmarkFile_WithARaindropCsv_ReadsFoldersAndSkipsUnsorted()
+        {
+            const string csv = """
+                id,title,note,excerpt,url,folder,tags,created,cover,highlights,favorite
+                1,Palette,,An excerpt,https://example.com/palette,Design / Color,ui,2024-08-30T06:40:00.000Z,,,false
+                2,Later,,,https://example.com/later,Unsorted,,2024-08-30T06:40:00.000Z,,,false
+                3,Bookmarklet,,,javascript:alert(1),Design,,,,,false
+                """;
+
+            var response = await _client.PostAsync("/api/website/from-bookmark-file/preview", BookmarkForm(csv, "raindrop.csv", "text/csv"));
+
+            response.StatusCode.Should().Be(HttpStatusCode.OK);
+            var preview = await response.Content.ReadFromJsonAsync<WebsiteBulkImportPreviewDto>(_jsonOptions);
+            preview!.NewCount.Should().Be(2);
+            preview.NonWebLinkCount.Should().Be(1);
+            preview.Folders.Should().Equal("Design/Color");
+            (await GetAllWebsites()).Should().BeEmpty("preview writes nothing");
+        }
+
+        [Fact]
+        public async Task ImportBookmarkFile_WithACsv_SavesTheExcerptAndNoteOnTheStub()
+        {
+            var (client, _) = _factory.CreateClientWithSubstitute<IImportReindexService>();
+            const string csv = """
+                title,url,excerpt,note,folder
+                Palette,https://example.com/palette,An excerpt,My note,Design
+                """;
+
+            var response = await client.PostAsync("/api/website/from-bookmark-file", BookmarkForm(csv, "raindrop.csv", "text/csv"));
+
+            response.StatusCode.Should().Be(HttpStatusCode.OK);
+            var saved = (await GetAllWebsites(client)).Single();
+            saved.Description.Should().Be("An excerpt");
+            saved.Notes.Should().Be("My note");
         }
 
         [Fact]

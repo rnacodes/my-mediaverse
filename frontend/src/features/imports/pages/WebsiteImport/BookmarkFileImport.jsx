@@ -3,18 +3,41 @@ import {
   Alert, AlertTitle, Box, Button, Chip, CircularProgress, Paper, Table, TableBody, TableCell,
   TableHead, TableRow, Typography,
 } from '@mui/material';
-import { CloudUpload, Download, Visibility } from '@mui/icons-material';
+import { Download, Visibility } from '@mui/icons-material';
 import DemoWriteGuard from '@/features/demo/DemoWriteGuard';
 import { DEMO_IMPORT_BLOCKED } from '@/features/demo/demoMessages';
 import { usePreviewBookmarkFile, useImportBookmarkFile } from '@/hooks/useWebsite';
+import BookmarkDropzone from './BookmarkDropzone';
 import BulkImportOptions from './BulkImportOptions';
 import BulkImportResultPanel from './BulkImportResultPanel';
 import StatTiles from './StatTiles';
 import { OUTLINED_BUTTON_SX, PRIMARY_BUTTON_SX, PAPER_SX, DEFAULT_IMPORT_OPTIONS, extractErrorMessage } from './importPageStyles';
 
-const INPUT_ID = 'bookmark-file-input';
+// One drop box per export format. Both feed the same preview and import calls; the server
+// picks the parser from the file itself.
+const FORMATS = {
+  html: {
+    label: 'Bookmarks HTML file',
+    hint: 'Chrome, Firefox, Edge, Safari, Raindrop, Pinboard…',
+    accept: '.html,.htm',
+    inputId: 'bookmark-file-input',
+    testId: 'bookmark-dropzone',
+    matches: (file) => /\.html?$/i.test(file.name),
+  },
+  csv: {
+    label: 'Bookmarks CSV file',
+    hint: 'Raindrop, Pocket, Instapaper — needs a url column',
+    accept: '.csv',
+    inputId: 'bookmark-csv-input',
+    testId: 'bookmark-csv-dropzone',
+    matches: (file) => /\.csv$/i.test(file.name),
+  },
+};
 
-const isBookmarkFile = (file) => /\.html?$/i.test(file.name);
+const WRONG_BOX = {
+  html: 'That is not an .html file. Drop a CSV export on the CSV box instead.',
+  csv: 'That is not a .csv file. Drop an HTML export on the HTML box instead.',
+};
 
 /**
  * Import a browser or bookmark-manager export: pick or drop the file, preview what it holds,
@@ -24,9 +47,9 @@ const isBookmarkFile = (file) => /\.html?$/i.test(file.name);
  * and the demo needs its buttons guarded.
  */
 function BookmarkFileImport({ compact = false }) {
-  const inputRef = useRef(null);
+  const htmlInputRef = useRef(null);
+  const csvInputRef = useRef(null);
   const [file, setFile] = useState(null);
-  const [dragging, setDragging] = useState(false);
   const [preview, setPreview] = useState(null);
   const [options, setOptions] = useState(DEFAULT_IMPORT_OPTIONS);
   const [result, setResult] = useState(null);
@@ -36,25 +59,18 @@ function BookmarkFileImport({ compact = false }) {
   const importMutation = useImportBookmarkFile();
   const busy = previewMutation.isPending || importMutation.isPending;
 
-  const accept = (candidate) => {
+  const accept = (format, candidate) => {
     if (!candidate) return;
-    if (!isBookmarkFile(candidate)) {
-      setError('Please choose a bookmarks file (.html). Browsers and bookmark managers export one from their bookmark manager.');
+    if (!FORMATS[format].matches(candidate)) {
+      setError(WRONG_BOX[format]);
       setFile(null);
+      setPreview(null);
       return;
     }
     setError('');
     setPreview(null);
     setResult(null);
     setFile(candidate);
-  };
-
-  const handleFileSelect = (event) => accept(event.target.files?.[0]);
-
-  const handleDrop = (event) => {
-    event.preventDefault();
-    setDragging(false);
-    accept(event.dataTransfer?.files?.[0]);
   };
 
   const handlePreview = () => {
@@ -82,7 +98,9 @@ function BookmarkFileImport({ compact = false }) {
     setResult(null);
     setError('');
     setOptions(DEFAULT_IMPORT_OPTIONS);
-    if (inputRef.current) inputRef.current.value = '';
+    [htmlInputRef, csvInputRef].forEach((ref) => {
+      if (ref.current) ref.current.value = '';
+    });
   };
 
   const guard = (button) => (compact ? <DemoWriteGuard title={DEMO_IMPORT_BLOCKED}>{button}</DemoWriteGuard> : button);
@@ -101,7 +119,8 @@ function BookmarkFileImport({ compact = false }) {
       {!compact && (
         <Alert severity="info" sx={{ mb: 3 }}>
           Export your bookmarks from Chrome, Firefox, Edge, Safari, Brave or Vivaldi, or from Raindrop, Pinboard or linkding.
-          Any bookmarks <strong>.html</strong> file works. Folders and tags become topics, and every page is fetched afterwards
+          Any bookmarks <strong>.html</strong> file works, and so does a <strong>.csv</strong> export with a url column
+          (its excerpts and notes are kept too). Folders and tags become topics, and every page is fetched afterwards
           for its title, description and image.
         </Alert>
       )}
@@ -112,39 +131,21 @@ function BookmarkFileImport({ compact = false }) {
 
       {!result && (
         <Paper sx={compact ? { p: 2, mb: 2 } : PAPER_SX}>
-          <Box
-            onDragOver={(e) => { e.preventDefault(); setDragging(true); }}
-            onDragLeave={() => setDragging(false)}
-            onDrop={handleDrop}
-            data-testid="bookmark-dropzone"
-            sx={{
-              border: '2px dashed',
-              borderColor: dragging ? '#90caf9' : 'rgba(255,255,255,0.3)',
-              borderRadius: 2,
-              p: compact ? 2 : 4,
-              textAlign: 'center',
-              backgroundColor: dragging ? 'rgba(144, 202, 249, 0.08)' : 'transparent',
-              transition: 'border-color 120ms, background-color 120ms',
-            }}
-          >
-            <CloudUpload sx={{ fontSize: compact ? 32 : 48, color: '#90caf9', mb: 1 }} />
-            <Typography variant="body1" sx={{ mb: 2 }}>
-              Drop your bookmarks file here
-            </Typography>
-            <input
-              ref={inputRef}
-              id={INPUT_ID}
-              type="file"
-              accept=".html,.htm"
-              onChange={handleFileSelect}
-              style={{ display: 'none' }}
+          <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, gap: 2 }}>
+            <BookmarkDropzone
+              {...FORMATS.html}
+              ref={htmlInputRef}
+              compact={compact}
               disabled={busy}
+              onFile={(candidate) => accept('html', candidate)}
             />
-            <label htmlFor={INPUT_ID}>
-              <Button variant="outlined" component="span" disabled={busy} sx={OUTLINED_BUTTON_SX}>
-                Choose file
-              </Button>
-            </label>
+            <BookmarkDropzone
+              {...FORMATS.csv}
+              ref={csvInputRef}
+              compact={compact}
+              disabled={busy}
+              onFile={(candidate) => accept('csv', candidate)}
+            />
           </Box>
 
           {file && (

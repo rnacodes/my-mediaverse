@@ -30,7 +30,9 @@ public static class ApplicationServicesExtensions
         services.AddScoped<IWebsiteMappingService, WebsiteMappingService>();
         services.AddScoped<IWebsiteBulkImportService, WebsiteBulkImportService>();
         // Bookmark export formats; the import endpoint asks each parser whether it recognizes the file.
+        // Netscape HTML is asked first; the CSV parser only claims files whose header has a URL column.
         services.AddScoped<IBookmarkFileParser, MyMediaVerse.Application.Services.Bookmarks.NetscapeBookmarkParser>();
+        services.AddScoped<IBookmarkFileParser, MyMediaVerse.Application.Services.Bookmarks.CsvBookmarkParser>();
         services.AddScoped<IGoodreadsImportService, GoodreadsImportService>();
         services.AddScoped<IPodcastOpmlImportService, PodcastOpmlImportService>();
         services.AddScoped<IPodcastDatasetImportService, PodcastDatasetImportService>();

@@ -17,14 +17,6 @@ namespace MyMediaVerse.Application.Services.Bookmarks
     {
         private const string Signature = "NETSCAPE-Bookmark-file";
 
-        // Browsers wrap everything in one or two container folders that carry no meaning as topics.
-        private static readonly HashSet<string> RootFolderNames = new(StringComparer.OrdinalIgnoreCase)
-        {
-            "Bookmarks", "Bookmarks bar", "Bookmarks Bar", "Bookmarks Toolbar", "Bookmarks Menu",
-            "Other bookmarks", "Other Bookmarks", "Mobile bookmarks", "Mobile Bookmarks", "Menu",
-            "Favorites", "Favorites Bar", "Favourites", "Imported", "Unfiled"
-        };
-
         private static readonly Regex TokenPattern = new(
             @"<DL\b[^>]*>|</DL\s*>|<H3\b([^>]*)>(.*?)</H3\s*>|<A\b([^>]*)>(.*?)</A\s*>",
             RegexOptions.IgnoreCase | RegexOptions.Singleline | RegexOptions.Compiled);
@@ -85,7 +77,7 @@ namespace MyMediaVerse.Application.Services.Bookmarks
                     pendingFolder = name;
                     pendingFolderIsContainer = string.IsNullOrEmpty(name)
                         || IsTrue(attributes, "PERSONAL_TOOLBAR_FOLDER")
-                        || (folderStack.Count <= 1 && RootFolderNames.Contains(name));
+                        || (folderStack.Count <= 1 && BookmarkFolders.IsContainer(name));
                     continue;
                 }
 

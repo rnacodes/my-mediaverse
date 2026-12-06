@@ -481,7 +481,7 @@ namespace MyMediaVerse.Web.API.Controllers
             var head = content.Length > 512 ? content[..512] : content;
             var parser = _bookmarkParsers.FirstOrDefault(p => p.CanParse(file.FileName, head));
             if (parser == null)
-                return (null, BadRequest(new { error = "This file is not a bookmark export. Export your bookmarks as an HTML file and try again." }));
+                return (null, BadRequest(new { error = "This file is not a bookmark export. Export your bookmarks as an HTML file, or as a CSV file with a url column, and try again." }));
 
             try
             {

@@ -2,14 +2,18 @@ namespace MyMediaVerse.Shared.Interfaces
 {
     /// <summary>
     /// One bookmark as read from an export file or a pasted list. Only <see cref="Url"/> is
-    /// guaranteed; the rest is whatever the source recorded.
+    /// guaranteed; the rest is whatever the source recorded. <see cref="Description"/> (a page
+    /// excerpt) and <see cref="Note"/> (the user's own note) come only from formats that carry them,
+    /// such as a CSV export.
     /// </summary>
     public record ParsedBookmark(
         string Url,
         string? Title,
         DateTime? AddedAt,
         IReadOnlyList<string> FolderPath,
-        IReadOnlyList<string> Tags);
+        IReadOnlyList<string> Tags,
+        string? Description = null,
+        string? Note = null);
 
     /// <summary>
     /// Everything a parser found: the web bookmarks, how many entries were not web links
