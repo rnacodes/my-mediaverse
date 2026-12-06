@@ -256,3 +256,9 @@ export const getMyYouTubePlaylists = async () => {
     const response = await apiClient.get('/youtube/my-playlists');
     return response.data;
 };
+
+// Channels the connected account subscribes to, each with importedId when already stored.
+export const getMyYouTubeSubscriptions = async () => {
+    const response = await apiClient.get('/youtube/my-subscriptions');
+    return response.data;
+};

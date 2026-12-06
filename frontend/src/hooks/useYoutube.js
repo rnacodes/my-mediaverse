@@ -16,6 +16,8 @@ import {
   startYouTubeAuth,
   disconnectYouTube,
   getMyYouTubePlaylists,
+  getMyYouTubeSubscriptions,
+  importYouTubeChannelEntity,
 } from '../api/youtubeService';
 import { youtubeKeys, mediaKeys } from '../api/queryKeys';
 
@@ -161,6 +163,7 @@ export function useDisconnectYouTube() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: youtubeKeys.authStatus() });
       queryClient.removeQueries({ queryKey: youtubeKeys.myPlaylists() });
+      queryClient.removeQueries({ queryKey: youtubeKeys.mySubscriptions() });
     },
   });
 }
@@ -185,6 +188,28 @@ export function useImportMyYouTubePlaylist() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: youtubeKeys.myPlaylists() });
       queryClient.invalidateQueries({ queryKey: youtubeKeys.playlists.all });
+      queryClient.invalidateQueries({ queryKey: mediaKeys.lists() });
+    },
+  });
+}
+
+export function useMyYouTubeSubscriptions(options = {}) {
+  return useQuery({
+    queryKey: youtubeKeys.mySubscriptions(),
+    queryFn: getMyYouTubeSubscriptions,
+    ...options,
+  });
+}
+
+// Imports one subscribed channel (the channel only, no uploads). The import also links any
+// stored videos from that channel, so video lists are refreshed too.
+export function useImportSubscribedYouTubeChannel() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (channelExternalId) => importYouTubeChannelEntity(channelExternalId),
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: youtubeKeys.mySubscriptions() });
+      queryClient.invalidateQueries({ queryKey: youtubeKeys.channels.all });
       queryClient.invalidateQueries({ queryKey: mediaKeys.lists() });
     },
   });

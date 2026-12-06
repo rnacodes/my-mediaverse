@@ -93,6 +93,27 @@ namespace MyMediaVerse.UnitTests.Infrastructure
         }
 
         [Fact]
+        public async Task ReindexMediaItemsByIdsAsync_GivesAnUnlinkedVideo_TheChannelNameItCarries()
+        {
+            var video = new Video
+            {
+                Title = "Unlinked",
+                Platform = "YouTube",
+                ExternalId = "unlinked001",
+                MediaType = MediaType.Video,
+                ChannelExternalId = "UCnotStored",
+                ChannelTitle = "Carried Name"
+            };
+            Context.Add(video);
+            await Context.SaveChangesAsync();
+            Context.ChangeTracker.Clear();
+
+            await _service.ReindexMediaItemsByIdsAsync(new[] { video.Id });
+
+            _imported.Should().ContainSingle().Which.ChannelTitle.Should().Be("Carried Name");
+        }
+
+        [Fact]
         public async Task ReindexMediaItemsByIdsAsync_SendsOnlyTheRequestedItems_AndSkipsUnknownIds()
         {
             var wanted = await SeedVideoAsync("Wanted");

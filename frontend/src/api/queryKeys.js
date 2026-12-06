@@ -115,6 +115,7 @@ export const youtubeKeys = {
   externalSearch: (query, type, channelId) => [...youtubeKeys.all, 'externalSearch', { query, type, channelId }],
   authStatus: () => [...youtubeKeys.all, 'auth', 'status'],
   myPlaylists: () => [...youtubeKeys.all, 'my-playlists'],
+  mySubscriptions: () => [...youtubeKeys.all, 'my-subscriptions'],
 };
 
 export const topicKeys = {
