@@ -43,6 +43,19 @@ namespace MyMediaVerse.DTOs
         /// </summary>
         [JsonPropertyName("channel")]
         public YouTubeChannelInfoDto? Channel { get; set; }
+
+        /// <summary>
+        /// YouTube id of the publishing channel, known even when the channel isn't stored
+        /// </summary>
+        [JsonPropertyName("channelExternalId")]
+        public string? ChannelExternalId { get; set; }
+
+        /// <summary>
+        /// The publishing channel's name: the stored channel's title when linked, otherwise the
+        /// name YouTube last reported for the video
+        /// </summary>
+        [JsonPropertyName("channelTitle")]
+        public string? ChannelTitle { get; set; }
         
         [JsonPropertyName("lengthInSeconds")]
         public int LengthInSeconds { get; set; }

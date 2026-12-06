@@ -21,6 +21,20 @@ namespace MyMediaVerse.Domain.Entities
         public YouTubeChannel? Channel { get; set; }
 
         /// <summary>
+        /// The YouTube id of the channel that published this video, stored whether or not that
+        /// channel is in the library. Used to link the video when its channel is imported later.
+        /// </summary>
+        [StringLength(100)]
+        public string? ChannelExternalId { get; set; }
+
+        /// <summary>
+        /// The publishing channel's name as YouTube last reported it, so the video can show and
+        /// be searched by its channel even when the channel isn't stored
+        /// </summary>
+        [StringLength(300)]
+        public string? ChannelTitle { get; set; }
+
+        /// <summary>
         /// Navigation property to the junction table for many-to-many relationship with YouTubePlaylists
         /// </summary>
         public ICollection<YouTubePlaylistVideo> PlaylistVideos { get; set; } = new List<YouTubePlaylistVideo>();

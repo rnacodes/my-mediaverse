@@ -628,6 +628,16 @@ namespace MyMediaVerse.Infrastructure.Data
                 entity.Property(e => e.ExternalId)
                     .HasMaxLength(200);
 
+                entity.Property(e => e.ChannelExternalId)
+                    .HasMaxLength(100);
+
+                entity.Property(e => e.ChannelTitle)
+                    .HasMaxLength(300);
+
+                // Finds the stored videos to link when their channel is imported.
+                entity.HasIndex(e => e.ChannelExternalId)
+                    .HasFilter("\"ChannelExternalId\" IS NOT NULL");
+
                 // Configure relationship with YouTubeChannel
                 entity.HasOne(e => e.Channel)
                     .WithMany(c => c.Videos)
