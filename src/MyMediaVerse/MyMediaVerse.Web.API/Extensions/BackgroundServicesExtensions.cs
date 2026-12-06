@@ -44,6 +44,7 @@ public static class BackgroundServicesExtensions
         // YouTube refresh runs on demand only (one endpoint); scheduling is handled outside the
         // API, so there is no hosted worker for it.
         services.AddScoped<IYouTubeRefreshService, YouTubeRefreshService>();
+        services.AddScoped<IYouTubeChannelLinkService, YouTubeChannelLinkService>();
 
         // Episode import is per show and user-triggered from the show's page; no worker.
         services.AddScoped<ITvEpisodeImportService, TvEpisodeImportService>();

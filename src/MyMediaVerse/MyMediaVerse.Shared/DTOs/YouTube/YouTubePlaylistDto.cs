@@ -132,5 +132,9 @@ namespace MyMediaVerse.Shared.DTOs.YouTube
 
         [JsonPropertyName("videoId")]
         public string? VideoId { get; set; }
+
+        /// <summary>Set when the resource is a channel, as in a subscription.</summary>
+        [JsonPropertyName("channelId")]
+        public string? ChannelId { get; set; }
     }
 }

@@ -265,6 +265,45 @@ namespace MyMediaVerse.Infrastructure.Clients.YouTube
         }
 
         /// <summary>
+        /// Every channel the connected account subscribes to (all pages, 1 quota unit per page of
+        /// 50, alphabetical). YouTube serves at most 1,000. Needs a connected account; the API
+        /// key can't list them.
+        /// </summary>
+        public async Task<List<YouTubeSubscriptionDto>> GetMySubscriptionsAsync()
+        {
+            var accessToken = await _tokenProvider.GetAccessTokenAsync();
+            if (string.IsNullOrEmpty(accessToken))
+                throw new YouTubeNotConnectedException();
+            var subscriptions = new List<YouTubeSubscriptionDto>();
+            string? pageToken = null;
+
+            try
+            {
+                do
+                {
+                    var url = "subscriptions?part=snippet&mine=true&maxResults=50&order=alphabetical";
+                    if (!string.IsNullOrEmpty(pageToken))
+                        url += $"&pageToken={Escape(pageToken)}";
+
+                    var jsonContent = await GetJsonAsync(url, "the connected account's subscriptions", accessToken);
+                    var page = JsonSerializer.Deserialize<YouTubeSubscriptionListResponseDto>(jsonContent, _jsonOptions);
+                    if (page?.Items != null)
+                        subscriptions.AddRange(page.Items);
+
+                    pageToken = page?.NextPageToken;
+                } while (!string.IsNullOrEmpty(pageToken));
+
+                _logger.LogInformation("Listed {Count} subscriptions for the connected YouTube account", subscriptions.Count);
+                return subscriptions;
+            }
+            catch (Exception ex) when (ex is not YouTubeQuotaExceededException and not YouTubeNotConfiguredException)
+            {
+                _logger.LogError(ex, "Error listing the connected account's YouTube subscriptions");
+                throw;
+            }
+        }
+
+        /// <summary>
         /// Get detailed information about a specific channel
         /// </summary>
         public async Task<YouTubeChannelDto?> GetChannelDetailsAsync(string channelId)

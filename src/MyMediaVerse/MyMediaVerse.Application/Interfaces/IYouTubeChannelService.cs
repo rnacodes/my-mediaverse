@@ -5,10 +5,13 @@ using MyMediaVerse.Shared.DTOs.YouTube;
 namespace MyMediaVerse.Application.Interfaces
 {
     /// <summary>
-    /// The outcome of importing a channel: the stored row, and whether this call created it
-    /// or found it already in the library.
+    /// The outcome of importing a channel: the stored row, whether this call created it or
+    /// found it already in the library, and the stored videos the import linked to it.
     /// </summary>
-    public record YouTubeChannelCreationResult(YouTubeChannel Channel, bool Created);
+    public record YouTubeChannelCreationResult(YouTubeChannel Channel, bool Created, IReadOnlyList<Guid>? LinkedVideoIds = null)
+    {
+        public IReadOnlyList<Guid> LinkedVideoIds { get; init; } = LinkedVideoIds ?? Array.Empty<Guid>();
+    }
 
     /// <summary>
     /// The outcome of importing a channel's newest uploads: the <paramref name="Report"/> returned
@@ -61,7 +64,8 @@ namespace MyMediaVerse.Application.Interfaces
         
         /// <summary>
         /// Import a YouTube channel from the YouTube API by channel ID. A channel already in
-        /// the library is returned as it is, without calling YouTube.
+        /// the library is returned as it is, without calling YouTube. Either way, stored videos
+        /// published by the channel that have no channel yet are linked to it.
         /// </summary>
         Task<YouTubeChannelCreationResult> ImportChannelFromYouTubeAsync(string channelId);
         

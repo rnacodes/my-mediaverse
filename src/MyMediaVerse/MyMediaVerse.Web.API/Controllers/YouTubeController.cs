@@ -19,6 +19,7 @@ namespace MyMediaVerse.Web.API.Controllers
     {
         private readonly IYouTubeService _youTubeService;
         private readonly IYouTubeRefreshService _refreshService;
+        private readonly IYouTubeChannelLinkService _channelLinkService;
         private readonly IImportReindexService _importReindexService;
         private readonly IYouTubeAuthService _authService;
         private readonly ILogger<YouTubeController> _logger;
@@ -26,12 +27,14 @@ namespace MyMediaVerse.Web.API.Controllers
         public YouTubeController(
             IYouTubeService youTubeService,
             IYouTubeRefreshService refreshService,
+            IYouTubeChannelLinkService channelLinkService,
             IImportReindexService importReindexService,
             IYouTubeAuthService authService,
             ILogger<YouTubeController> logger)
         {
             _youTubeService = youTubeService;
             _refreshService = refreshService;
+            _channelLinkService = channelLinkService;
             _importReindexService = importReindexService;
             _authService = authService;
             _logger = logger;
@@ -397,9 +400,10 @@ namespace MyMediaVerse.Web.API.Controllers
         // the search index, and that comes last; the reindex never throws.
         private async Task<ActionResult> ImportedAsync(YouTubeImportResult result)
         {
-            if (result.AutoImportedChannel != null)
+            // A channel import may have linked stored videos; their search entry shows the channel.
+            if (result.LinkedVideoIds.Count > 0)
             {
-                await _importReindexService.ReindexItemAfterImportAsync(result.AutoImportedChannel.Id, "YouTube channel import");
+                await _importReindexService.ReindexItemsAfterImportAsync(result.LinkedVideoIds, "YouTube channel import");
             }
 
             var response = result.Item.ToImportResponseDto();
@@ -480,6 +484,66 @@ namespace MyMediaVerse.Web.API.Controllers
                 {
                     _logger.LogError(ex, "Search reindex after YouTube refresh failed");
                     result.Warnings.Add("The refresh was saved, but the search reindex failed; search results may lag until the next reindex.");
+                }
+            }
+
+            return Ok(result);
+        }
+
+        /// <summary>
+        /// Connects stored YouTube videos to their channels. First looks up, on YouTube, stored
+        /// videos that don't know their channel yet (up to <paramref name="limit"/>, 50 per quota
+        /// unit); then links every video with no channel to its channel when that channel is
+        /// stored (no quota). Safe to call on a schedule: a run with nothing to do reports zeros.
+        /// </summary>
+        /// <param name="limit">Maximum videos to look up on YouTube in this run (1-5000, default: 500)</param>
+        // Explicit [Authorize] even though the fallback policy already requires a token: this endpoint
+        // rewrites stored metadata across the library and spends YouTube quota.
+        [Authorize]
+        [HttpPost("link-channels")]
+        public async Task<ActionResult<YouTubeChannelLinkResultDto>> LinkChannels([FromQuery] int limit = 500)
+        {
+            if (limit < 1 || limit > 5000)
+            {
+                return BadRequest(new { error = "limit must be between 1 and 5000" });
+            }
+
+            YouTubeChannelLinkResultDto result;
+            IReadOnlyList<Guid> changedIds = Array.Empty<Guid>();
+            try
+            {
+                (result, changedIds) = await _channelLinkService.LinkChannelsAsync(
+                    limit: limit,
+                    cancellationToken: HttpContext.RequestAborted);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error running YouTube channel links");
+                result = new YouTubeChannelLinkResultDto
+                {
+                    Success = false,
+                    StartedAt = DateTime.UtcNow,
+                    ErrorMessage = $"YouTube channel link run failed: {ex.Message}"
+                };
+            }
+
+            if (!result.Success)
+            {
+                return StatusCode(500, result);
+            }
+
+            // Search reindex comes last, and only when stored data actually changed.
+            if (changedIds.Count > 0)
+            {
+                try
+                {
+                    await _importReindexService.ReindexItemsAfterImportAsync(changedIds, "YouTube channel links");
+                    result.ReindexTriggered = true;
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogError(ex, "Search reindex after YouTube channel links failed");
+                    result.Warnings.Add("The links were saved, but the search reindex failed; search results may lag until the next reindex.");
                 }
             }
 
@@ -599,6 +663,34 @@ namespace MyMediaVerse.Web.API.Controllers
             {
                 _logger.LogError(ex, "Error listing the connected account's YouTube playlists");
                 return StatusCode(500, new { error = "Could not list your YouTube playlists" });
+            }
+        }
+
+        /// <summary>
+        /// The channels the connected account subscribes to (YouTube serves at most 1,000), each
+        /// with its library id when already stored. 409 when no account is connected.
+        /// </summary>
+        [Authorize]
+        [HttpGet("my-subscriptions")]
+        public async Task<ActionResult<List<YouTubeMySubscriptionDto>>> GetMySubscriptions()
+        {
+            try
+            {
+                return Ok(await _youTubeService.GetMySubscriptionsAsync());
+            }
+            catch (YouTubeNotConnectedException ex)
+            {
+                return Conflict(new { error = ex.Message });
+            }
+            catch (YouTubeQuotaExceededException ex)
+            {
+                _logger.LogWarning(ex, "YouTube quota used up while listing the connected account's subscriptions");
+                return StatusCode(503, new { error = "YouTube's daily quota is used up. Try again after it resets.", quotaExceeded = true });
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error listing the connected account's YouTube subscriptions");
+                return StatusCode(500, new { error = "Could not list your YouTube subscriptions" });
             }
         }
     }

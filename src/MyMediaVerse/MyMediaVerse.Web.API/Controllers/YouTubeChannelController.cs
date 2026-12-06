@@ -232,14 +232,22 @@ namespace MyMediaVerse.Web.API.Controllers
             {
                 var result = await _channelService.ImportChannelFromYouTubeAsync(channelId);
                 var response = result.Channel.ToResponseDto();
-                if (!result.Created)
+
+                // Search reindex comes last: the channel when this import added it, and any
+                // stored videos it linked (their search entry shows the channel).
+                var changedIds = result.LinkedVideoIds.ToList();
+                if (result.Created)
                 {
-                    return Ok(response);
+                    changedIds.Add(result.Channel.Id);
+                }
+                if (changedIds.Count > 0)
+                {
+                    await _importReindexService.ReindexItemsAfterImportAsync(changedIds, "YouTube channel import");
                 }
 
-                // Search reindex comes last, and only for a channel this import added.
-                await _importReindexService.ReindexItemAfterImportAsync(result.Channel.Id, "YouTube channel import");
-                return CreatedAtAction(nameof(GetChannel), new { id = result.Channel.Id }, response);
+                return result.Created
+                    ? CreatedAtAction(nameof(GetChannel), new { id = result.Channel.Id }, response)
+                    : Ok(response);
             }
             catch (YouTubeResourceNotFoundException ex)
             {
@@ -275,10 +283,16 @@ namespace MyMediaVerse.Web.API.Controllers
             {
                 var result = await _channelService.SyncChannelMetadataAsync(id);
 
-                // Search reindex comes last; only the channel's own document can have changed.
+                // Search reindex comes last: the channel when YouTube changed it, and the stored
+                // videos this sync linked to it.
+                var changedIds = new List<Guid>(result.LinkedVideoIds);
                 if (result.UpdatedCount > 0)
                 {
-                    await _importReindexService.ReindexItemAfterImportAsync(id, "YouTube channel sync");
+                    changedIds.Add(id);
+                }
+                if (changedIds.Count > 0)
+                {
+                    await _importReindexService.ReindexItemsAfterImportAsync(changedIds, "YouTube channel sync");
                     result.ReindexTriggered = true;
                 }
 

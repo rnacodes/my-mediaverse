@@ -45,6 +45,14 @@ namespace MyMediaVerse.Shared.DTOs.YouTube
         [JsonPropertyName("newUploadsCount")]
         public long NewUploadsCount { get; set; }
 
+        /// <summary>Stored videos from this channel that this sync linked to it.</summary>
+        [JsonPropertyName("linkedCount")]
+        public int LinkedCount { get; set; }
+
+        /// <summary>The videos this sync linked, for the search reindex. Not sent to clients.</summary>
+        [JsonIgnore]
+        public List<Guid> LinkedVideoIds { get; set; } = new();
+
         [JsonPropertyName("warnings")]
         public List<string> Warnings { get; set; } = new();
 
