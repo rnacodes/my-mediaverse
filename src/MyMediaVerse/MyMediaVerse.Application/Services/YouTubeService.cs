@@ -76,6 +76,30 @@ namespace MyMediaVerse.Application.Services
                 .ToList();
         }
 
+        public async Task<List<YouTubeMySubscriptionDto>> GetMySubscriptionsAsync()
+        {
+            var subscriptions = await _youTubeApiClient.GetMySubscriptionsAsync();
+            var importedByExternalId = (await _channelService.GetAllChannelsAsync())
+                .GroupBy(c => c.ChannelExternalId, StringComparer.Ordinal)
+                .ToDictionary(g => g.Key, g => g.First().Id, StringComparer.Ordinal);
+
+            return subscriptions
+                .Select(s => new { Subscription = s, ChannelId = s.Snippet?.ResourceId?.ChannelId })
+                .Where(s => !string.IsNullOrEmpty(s.ChannelId))
+                .GroupBy(s => s.ChannelId!, StringComparer.Ordinal)
+                .Select(g => g.First())
+                .Select(s => new YouTubeMySubscriptionDto
+                {
+                    ChannelId = s.ChannelId!,
+                    Title = s.Subscription.Snippet?.Title,
+                    ThumbnailUrl = s.Subscription.Snippet?.Thumbnails?.Medium?.Url ?? s.Subscription.Snippet?.Thumbnails?.Default?.Url,
+                    SubscribedAt = s.Subscription.Snippet?.PublishedAt,
+                    ImportedId = importedByExternalId.TryGetValue(s.ChannelId!, out var id) ? id : null
+                })
+                .OrderBy(s => s.Title, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+        }
+
         public async Task<YouTubePlaylistItemListResponseDto> GetPlaylistItemsAsync(string playlistId, int maxResults = 50, string? pageToken = null)
         {
             return await _youTubeApiClient.GetPlaylistItemsAsync(playlistId, maxResults, pageToken);
@@ -127,55 +151,21 @@ namespace MyMediaVerse.Application.Services
                     throw new YouTubeResourceNotFoundException("video", videoId);
                 }
 
-                // Auto-import/link channel if available
-                Guid? channelId = null;
-                YouTubeChannel? autoImportedChannel = null;
-                if (!string.IsNullOrEmpty(videoDto.Snippet?.ChannelId))
-                {
-                    try
-                    {
-                        _logger.LogInformation($"Checking for channel: {videoDto.Snippet.ChannelId}");
-                        
-                        // Check if channel already exists
-                        var existingChannel = await _channelService.GetChannelByExternalIdAsync(videoDto.Snippet.ChannelId);
-                        
-                        if (existingChannel != null)
-                        {
-                            _logger.LogInformation($"Channel already exists: {existingChannel.Title}");
-                            channelId = existingChannel.Id;
-                        }
-                        else
-                        {
-                            // Import the channel
-                            _logger.LogInformation($"Auto-importing channel: {videoDto.Snippet.ChannelTitle}");
-                            var importedChannel = await _channelService.ImportChannelFromYouTubeAsync(videoDto.Snippet.ChannelId);
-                            channelId = importedChannel.Channel.Id;
-                            if (importedChannel.Created)
-                            {
-                                autoImportedChannel = importedChannel.Channel;
-                            }
-                            _logger.LogInformation($"Successfully auto-imported channel: {importedChannel.Channel.Title}");
-                        }
-                    }
-                    // A used-up daily quota stops the whole import; any other channel failure
-                    // only costs the link.
-                    catch (Exception channelEx) when (channelEx is not YouTubeQuotaExceededException)
-                    {
-                        _logger.LogWarning(channelEx, $"Failed to import channel for video {videoId}, continuing without channel link");
-                        // Continue without channel - don't fail the video import
-                    }
-                }
-
+                // The video carries its channel's YouTube id and name. It links to the channel
+                // only when that channel is already stored: channels are added by choice, never
+                // as a side effect of importing one of their videos.
                 var video = _mappingService.MapVideoToEntity(videoDto);
-                if (channelId.HasValue)
+                var channelExternalId = videoDto.Snippet?.ChannelId;
+                if (!string.IsNullOrEmpty(channelExternalId))
                 {
-                    video.ChannelId = channelId.Value;
+                    var storedChannel = await _channelService.GetChannelByExternalIdAsync(channelExternalId);
+                    video.ChannelId = storedChannel?.Id;
                 }
                 var saved = await _videoService.SaveVideoAsync(video);
 
-                _logger.LogInformation($"Successfully imported YouTube video: {video.Title}" + 
-                    (channelId.HasValue ? $" (linked to channel)" : ""));
-                return new YouTubeImportResult(saved.Video, saved.Created, autoImportedChannel);
+                _logger.LogInformation($"Successfully imported YouTube video: {video.Title}" +
+                    (video.ChannelId.HasValue ? " (linked to channel)" : ""));
+                return new YouTubeImportResult(saved.Video, saved.Created);
             }
             catch (Exception ex)
             {
@@ -211,7 +201,7 @@ namespace MyMediaVerse.Application.Services
                 {
                     var resolvedChannelId = await ResolveChannelIdAsync(channelIdentifier);
                     var channel = await _channelService.ImportChannelFromYouTubeAsync(resolvedChannelId);
-                    return new YouTubeImportResult(channel.Channel, channel.Created);
+                    return new YouTubeImportResult(channel.Channel, channel.Created, channel.LinkedVideoIds);
                 }
 
                 throw new ArgumentException($"Unable to extract valid YouTube ID from URL: {url}");

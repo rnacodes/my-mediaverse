@@ -450,5 +450,54 @@ namespace MyMediaVerse.UnitTests.Application
         }
 
         #endregion
+
+        [Fact]
+        public void MapVideoToEntity_StoresTheChannelIdAndName()
+        {
+            var video = new YouTubeMappingService().MapVideoToEntity(new YouTubeVideoDto
+            {
+                Id = "abc",
+                Snippet = new YouTubeVideoSnippetDto { Title = "Video", ChannelId = "UCabc", ChannelTitle = "The Channel" }
+            });
+
+            video.ChannelExternalId.Should().Be("UCabc");
+            video.ChannelTitle.Should().Be("The Channel");
+        }
+
+        [Fact]
+        public void MapVideoToEntity_StoresABlankChannelAsNull()
+        {
+            var video = new YouTubeMappingService().MapVideoToEntity(new YouTubeVideoDto
+            {
+                Id = "abc",
+                Snippet = new YouTubeVideoSnippetDto { Title = "Video", ChannelId = "", ChannelTitle = "  " }
+            });
+
+            video.ChannelExternalId.Should().BeNull();
+            video.ChannelTitle.Should().BeNull();
+        }
+
+        [Fact]
+        public void MapPlaylistItemToVideoEntity_TakesTheChannelFromTheVideoDetails()
+        {
+            var item = new YouTubePlaylistItemDto
+            {
+                Snippet = new YouTubePlaylistItemSnippetDto
+                {
+                    Title = "Video",
+                    ResourceId = new YouTubeResourceIdDto { VideoId = "abc" }
+                }
+            };
+            var details = new YouTubeVideoDto
+            {
+                Id = "abc",
+                Snippet = new YouTubeVideoSnippetDto { Title = "Video", ChannelId = "UCowner", ChannelTitle = "Owner" }
+            };
+
+            var video = new YouTubeMappingService().MapPlaylistItemToVideoEntity(item, details);
+
+            video.ChannelExternalId.Should().Be("UCowner");
+            video.ChannelTitle.Should().Be("Owner");
+        }
     }
 }

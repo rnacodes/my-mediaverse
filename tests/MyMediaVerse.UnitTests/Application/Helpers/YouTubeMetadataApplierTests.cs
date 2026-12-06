@@ -173,6 +173,41 @@ namespace MyMediaVerse.UnitTests.Application.Helpers
         }
 
         [Fact]
+        public void Apply_Video_FillsTheChannelIdAndName_AndFollowsARename()
+        {
+            var video = TestDataFactory.CreateVideo("Title");
+            video.ChannelExternalId = null;
+            video.ChannelTitle = "Old channel name";
+
+            var changed = YouTubeMetadataApplier.Apply(video, new YouTubeVideoDto
+            {
+                Id = "abc",
+                Snippet = new YouTubeVideoSnippetDto { Title = "Title", ChannelId = "UCabc", ChannelTitle = "New channel name" }
+            });
+
+            changed.Should().BeTrue();
+            video.ChannelExternalId.Should().Be("UCabc");
+            video.ChannelTitle.Should().Be("New channel name");
+        }
+
+        [Fact]
+        public void Apply_Video_KeepsTheStoredChannelIdAndName_WhenYouTubeSendsNone()
+        {
+            var video = TestDataFactory.CreateVideo("Title");
+            video.ChannelExternalId = "UCabc";
+            video.ChannelTitle = "Channel";
+
+            YouTubeMetadataApplier.Apply(video, new YouTubeVideoDto
+            {
+                Id = "abc",
+                Snippet = new YouTubeVideoSnippetDto { Title = "Title", ChannelId = "", ChannelTitle = null }
+            });
+
+            video.ChannelExternalId.Should().Be("UCabc");
+            video.ChannelTitle.Should().Be("Channel");
+        }
+
+        [Fact]
         public void Apply_Video_LinksAStoredChannel_OnlyWhenTheVideoHasNone()
         {
             var storedChannelId = Guid.NewGuid();

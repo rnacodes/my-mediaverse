@@ -119,14 +119,15 @@ namespace MyMediaVerse.IntegrationTests.Api
             created.ExternalId.Should().Be(VideoId);
             created.LengthInSeconds.Should().Be(213);
             created.PublishedAt.Should().Be(new DateTime(2009, 10, 25, 6, 57, 33, DateTimeKind.Utc));
-            created.ChannelId.Should().NotBeNull();
+            // The video knows its channel, but importing a video never adds the channel.
+            created.ChannelId.Should().BeNull();
+            created.ChannelExternalId.Should().Be(ChannelId);
+            created.ChannelTitle.Should().Be("Rick Astley");
             first.Headers.Location!.ToString().ToLowerInvariant().Should().EndWith($"/api/video/{created.Id}");
             existing.Id.Should().Be(created.Id);
-            existing.Channel.Should().NotBeNull();
-            existing.Channel!.ChannelExternalId.Should().Be(ChannelId);
 
             (await GetAll<VideoResponseDto>(client, "/api/video")).Should().ContainSingle();
-            (await GetAll<YouTubeChannelResponseDto>(client, "/api/youtubechannel")).Should().ContainSingle();
+            (await GetAll<YouTubeChannelResponseDto>(client, "/api/youtubechannel")).Should().BeEmpty();
 
             // The second import found the stored id and never asked YouTube.
             await youTube.Received(1).GetVideoDetailsAsync(VideoId);
@@ -163,6 +164,23 @@ namespace MyMediaVerse.IntegrationTests.Api
             (await Read<VideoResponseDto>(response)).Id.Should().Be(created.Id);
             (await GetAll<VideoResponseDto>(client, "/api/video")).Should().ContainSingle();
             youTube.ReceivedCalls().Should().BeEmpty();
+        }
+
+        [Fact]
+        public async Task ImportChannel_AfterItsVideo_LinksTheStoredVideo()
+        {
+            var (client, _) = ClientWithYouTube();
+
+            var video = await Read<VideoResponseDto>(await client.PostAsync($"/api/youtube/import/video/{VideoId}", null));
+            video.ChannelId.Should().BeNull();
+
+            var channelResponse = await client.PostAsync($"/api/youtubechannel/import/{ChannelId}", null);
+            channelResponse.StatusCode.Should().Be(HttpStatusCode.Created);
+            var channel = await Read<YouTubeChannelResponseDto>(channelResponse);
+
+            var linked = await Read<VideoResponseDto>(await client.GetAsync($"/api/video/{video.Id}"));
+            linked.ChannelId.Should().Be(channel.Id);
+            linked.ChannelTitle.Should().Be("Rick Astley");
         }
 
         [Fact]
@@ -242,18 +260,17 @@ namespace MyMediaVerse.IntegrationTests.Api
         #region Search reindex
 
         [Fact]
-        public async Task ImportVideo_ThatWasAdded_ShouldReindexTheVideo_AndTheChannelItBroughtAlong()
+        public async Task ImportVideo_ThatWasAdded_ShouldReindexOnlyTheVideo()
         {
             var video = StoredVideo();
-            var channel = new YouTubeChannel { Title = "Rick Astley", ChannelExternalId = ChannelId, MediaType = MediaType.Channel };
             var (client, _, reindex) = _factory.CreateClientWithSubstitutes<IYouTubeService, IImportReindexService>(
-                service => service.ImportVideoAsync(VideoId).Returns(new YouTubeImportResult(video, true, channel)));
+                service => service.ImportVideoAsync(VideoId).Returns(new YouTubeImportResult(video, true)));
 
             var response = await client.PostAsync($"/api/youtube/import/video/{VideoId}", null);
 
             response.StatusCode.Should().Be(HttpStatusCode.Created);
             await reindex.Received(1).ReindexItemAfterImportAsync(video.Id, Arg.Any<string>());
-            await reindex.Received(1).ReindexItemAfterImportAsync(channel.Id, Arg.Any<string>());
+            await reindex.DidNotReceive().ReindexItemsAfterImportAsync(Arg.Any<IReadOnlyCollection<Guid>>(), Arg.Any<string>());
         }
 
         [Fact]
@@ -274,18 +291,23 @@ namespace MyMediaVerse.IntegrationTests.Api
         {
             var added = new YouTubeChannel { Title = "Added", ChannelExternalId = "UCadded", MediaType = MediaType.Channel };
             var stored = new YouTubeChannel { Title = "Stored", ChannelExternalId = "UCstored", MediaType = MediaType.Channel };
+            var linkedVideoId = Guid.NewGuid();
             var (channelClient, _, channelReindex) = _factory.CreateClientWithSubstitutes<IYouTubeChannelService, IImportReindexService>(
                 service =>
                 {
-                    service.ImportChannelFromYouTubeAsync("UCadded").Returns(new YouTubeChannelCreationResult(added, true));
+                    service.ImportChannelFromYouTubeAsync("UCadded").Returns(new YouTubeChannelCreationResult(added, true, new[] { linkedVideoId }));
                     service.ImportChannelFromYouTubeAsync("UCstored").Returns(new YouTubeChannelCreationResult(stored, false));
                 });
 
             await channelClient.PostAsync("/api/youtubechannel/import/UCadded", null);
             await channelClient.PostAsync("/api/youtubechannel/import/UCstored", null);
 
-            await channelReindex.Received(1).ReindexItemAfterImportAsync(added.Id, Arg.Any<string>());
-            await channelReindex.DidNotReceive().ReindexItemAfterImportAsync(stored.Id, Arg.Any<string>());
+            // The added channel and the stored video it linked; nothing for a stored channel that linked nothing.
+            await channelReindex.Received(1).ReindexItemsAfterImportAsync(
+                Arg.Is<IReadOnlyCollection<Guid>>(ids => ids.Count == 2 && ids.Contains(added.Id) && ids.Contains(linkedVideoId)),
+                Arg.Any<string>());
+            await channelReindex.DidNotReceive().ReindexItemsAfterImportAsync(
+                Arg.Is<IReadOnlyCollection<Guid>>(ids => ids.Contains(stored.Id)), Arg.Any<string>());
 
             var addedPlaylist = new YouTubePlaylist { Title = "Added", PlaylistExternalId = "PLadded", MediaType = MediaType.Playlist };
             var storedPlaylist = new YouTubePlaylist { Title = "Stored", PlaylistExternalId = "PLstored", MediaType = MediaType.Playlist };

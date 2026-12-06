@@ -909,10 +909,11 @@ namespace MyMediaVerse.Infrastructure.Services.Search
 
                 case "Video":
                     // The channel's title comes back in the same query so a search for the
-                    // channel finds its videos.
+                    // channel finds its videos: the stored channel's title when linked, else the
+                    // name the video carries, so unlinked videos are found by channel too.
                     var video = await _context.Videos.AsNoTracking()
                         .Where(v => v.Id == item.Id)
-                        .Select(v => new { v.Platform, v.LengthInSeconds, v.ChannelId, ChannelTitle = v.Channel != null ? v.Channel.Title : null })
+                        .Select(v => new { v.Platform, v.LengthInSeconds, v.ChannelId, ChannelTitle = v.Channel != null ? v.Channel.Title : v.ChannelTitle })
                         .FirstOrDefaultAsync();
                     if (video != null)
                     {

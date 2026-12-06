@@ -3,7 +3,7 @@ import { http, HttpResponse } from 'msw';
 import { renderWithProviders, screen, within } from '@/test/test-utils';
 import { server } from '@/test/mocks/server';
 import { API_BASE } from '@/test/mocks/handlers';
-import { makeBook, makeWebsite, makeMovie, makeTvShow, makeTvShowEpisode } from '@/test/factories/media';
+import { makeBook, makeWebsite, makeMovie, makeTvShow, makeTvShowEpisode, makeVideo } from '@/test/factories/media';
 import { makePodcastEpisode } from '@/test/factories/podcast';
 import MediaDetailAccordion from './MediaDetailAccordion';
 
@@ -136,6 +136,41 @@ describe('MediaDetailAccordion', () => {
       await user.click(screen.getByRole('button', { name: /regenerate screenshot/i }));
 
       expect(await screen.findByTestId('website-action-result')).toHaveTextContent(/no usable screenshot/i);
+    });
+  });
+
+  describe('video channel', () => {
+    const expandDetails = async (user) => {
+      await user.click(screen.getByRole('button', { name: /video details/i }));
+    };
+
+    it('names a channel that is not in the library and links it to YouTube', async () => {
+      const { user } = renderWithProviders(
+        <MediaDetailAccordion
+          mediaItem={makeVideo({ channel: null, channelExternalId: 'UCabc', channelTitle: 'Outside Channel' })}
+          navigate={() => {}}
+        />,
+      );
+
+      await expandDetails(user);
+
+      const link = screen.getByRole('link', { name: /outside channel/i });
+      expect(link).toHaveAttribute('href', 'https://www.youtube.com/channel/UCabc');
+      expect(screen.getByText(/not in your library/i)).toBeInTheDocument();
+    });
+
+    it('shows the stored channel instead when the video is linked', async () => {
+      const { user } = renderWithProviders(
+        <MediaDetailAccordion
+          mediaItem={makeVideo({ channel: { id: 'mmv-ch', title: 'Stored Channel' }, channelExternalId: 'UCabc', channelTitle: 'Stored Channel' })}
+          navigate={() => {}}
+        />,
+      );
+
+      await expandDetails(user);
+
+      expect(screen.getByRole('button', { name: /stored channel/i })).toBeInTheDocument();
+      expect(screen.queryByText(/not in your library/i)).not.toBeInTheDocument();
     });
   });
 

@@ -83,6 +83,34 @@ namespace MyMediaVerse.UnitTests.Application
         }
 
         [Fact]
+        public async Task GetMySubscriptionsAsync_ListsSubscribedChannels_MarksStoredOnes_AndSortsByName()
+        {
+            var storedId = Guid.NewGuid();
+            static YouTubeSubscriptionDto Subscription(string? channelId, string title) => new()
+            {
+                Id = $"sub-{channelId}",
+                Snippet = new YouTubeSubscriptionSnippetDto { Title = title, ResourceId = new YouTubeResourceIdDto { Kind = "youtube#channel", ChannelId = channelId } }
+            };
+            _mockApiClient.GetMySubscriptionsAsync().Returns(new List<YouTubeSubscriptionDto>
+            {
+                Subscription("UCzed", "zed channel"),
+                Subscription("UCstored", "Alpha channel"),
+                Subscription(null, "No channel id"),
+                Subscription("UCzed", "zed channel")
+            });
+            _mockChannelService.GetAllChannelsAsync().Returns(new List<YouTubeChannel>
+            {
+                new() { Id = storedId, Title = "Alpha channel", ChannelExternalId = "UCstored", MediaType = MediaType.Channel }
+            });
+
+            var result = await _service.GetMySubscriptionsAsync();
+
+            result.Select(s => s.ChannelId).Should().Equal("UCstored", "UCzed");
+            result[0].ImportedId.Should().Be(storedId);
+            result[1].ImportedId.Should().BeNull();
+        }
+
+        [Fact]
         public async Task SearchAsync_WithValidQuery_ShouldReturnSearchResults()
         {
             // Arrange
@@ -220,7 +248,6 @@ namespace MyMediaVerse.UnitTests.Application
             // Assert
             result.Item.Should().BeSameAs(savedVideo);
             result.Created.Should().BeTrue();
-            result.AutoImportedChannel.Should().BeNull();
             _mockApiClient.Received(1).GetVideoDetailsAsync(videoId);
             _mockMappingService.Received(1).MapVideoToEntity(videoDto);
             _mockVideoService.Received(1).SaveVideoAsync(mappedVideo);
@@ -275,14 +302,13 @@ namespace MyMediaVerse.UnitTests.Application
 
             result.Item.Should().BeSameAs(stored);
             result.Created.Should().BeFalse();
-            result.AutoImportedChannel.Should().BeNull();
             await _mockApiClient.DidNotReceive().GetVideoDetailsAsync(Arg.Any<string>());
             await _mockChannelService.DidNotReceive().ImportChannelFromYouTubeAsync(Arg.Any<string>());
             await _mockVideoService.DidNotReceive().SaveVideoAsync(Arg.Any<Video>());
         }
 
         [Fact]
-        public async Task ImportVideoAsync_WhenItBringsInANewChannel_ReportsTheChannelAndLinksTheVideo()
+        public async Task ImportVideoAsync_WhenTheChannelIsNotStored_SavesTheVideoUnlinkedAndImportsNoChannel()
         {
             var videoDto = new YouTubeVideoDto
             {
@@ -290,17 +316,17 @@ namespace MyMediaVerse.UnitTests.Application
                 Snippet = new YouTubeVideoSnippetDto { Title = "Test Video", ChannelId = "UC_new_channel" }
             };
             var mappedVideo = new Video { Title = "Test Video", MediaType = MediaType.Video, Platform = "YouTube" };
-            var newChannel = new YouTubeChannel { Id = Guid.NewGuid(), Title = "New Channel", ChannelExternalId = "UC_new_channel", MediaType = MediaType.Channel };
             _mockApiClient.GetVideoDetailsAsync("video_with_channel").Returns(videoDto);
-            _mockChannelService.ImportChannelFromYouTubeAsync("UC_new_channel").Returns(new YouTubeChannelCreationResult(newChannel, true));
+            _mockChannelService.GetChannelByExternalIdAsync("UC_new_channel").Returns((YouTubeChannel?)null);
             _mockMappingService.MapVideoToEntity(videoDto).Returns(mappedVideo);
             _mockVideoService.SaveVideoAsync(mappedVideo).Returns(new VideoCreationResult(mappedVideo, true));
 
             var result = await _service.ImportVideoAsync("video_with_channel");
 
             result.Created.Should().BeTrue();
-            result.AutoImportedChannel.Should().BeSameAs(newChannel);
-            ((Video)result.Item).ChannelId.Should().Be(newChannel.Id);
+            ((Video)result.Item).ChannelId.Should().BeNull();
+            await _mockChannelService.DidNotReceive().ImportChannelFromYouTubeAsync(Arg.Any<string>());
+            await _mockApiClient.DidNotReceive().GetChannelDetailsAsync(Arg.Any<string>());
         }
 
         [Fact]
@@ -320,7 +346,6 @@ namespace MyMediaVerse.UnitTests.Application
 
             var result = await _service.ImportVideoAsync("video_with_channel");
 
-            result.AutoImportedChannel.Should().BeNull();
             ((Video)result.Item).ChannelId.Should().Be(storedChannel.Id);
             await _mockChannelService.DidNotReceive().ImportChannelFromYouTubeAsync(Arg.Any<string>());
         }
@@ -369,8 +394,6 @@ namespace MyMediaVerse.UnitTests.Application
 
             // Setup for channel service calls
             _mockChannelService.GetChannelByExternalIdAsync(Arg.Any<string>()).Returns((YouTubeChannel?)null);
-            _mockChannelService.ImportChannelFromYouTubeAsync(Arg.Any<string>()).Returns(new YouTubeChannelCreationResult(
-                new YouTubeChannel { Id = Guid.NewGuid(), Title = "Imported Channel", ChannelExternalId = "channel_id", MediaType = MediaType.Channel }, true));
 
             _mockMappingService
                 .MapVideoToEntity(videoDto)
@@ -429,9 +452,10 @@ namespace MyMediaVerse.UnitTests.Application
                 MediaType = MediaType.Channel
             };
 
+            var linkedVideoId = Guid.NewGuid();
             _mockChannelService
                 .ImportChannelFromYouTubeAsync(channelId)
-                .Returns(new YouTubeChannelCreationResult(importedChannel, false));
+                .Returns(new YouTubeChannelCreationResult(importedChannel, false, new[] { linkedVideoId }));
 
             // Act
             var result = await _service.ImportFromUrlAsync(channelUrl);
@@ -439,6 +463,7 @@ namespace MyMediaVerse.UnitTests.Application
             // Assert
             result.Item.Should().BeSameAs(importedChannel);
             result.Created.Should().BeFalse();
+            result.LinkedVideoIds.Should().Equal(linkedVideoId);
             await _mockChannelService.Received(1).ImportChannelFromYouTubeAsync(channelId);
         }
 
@@ -453,48 +478,6 @@ namespace MyMediaVerse.UnitTests.Application
 
             exception.ResourceType.Should().Be("channel");
             await _mockChannelService.DidNotReceive().ImportChannelFromYouTubeAsync(Arg.Any<string>());
-        }
-
-        [Fact]
-        public async Task ImportVideoAsync_WhenTheQuotaRunsOutDuringChannelImport_StopsWithoutSavingTheVideo()
-        {
-            var videoDto = new YouTubeVideoDto
-            {
-                Id = "video_with_channel",
-                Snippet = new YouTubeVideoSnippetDto { Title = "Test Video", ChannelId = "UC_new_channel" }
-            };
-            _mockApiClient.GetVideoDetailsAsync("video_with_channel").Returns(videoDto);
-            _mockChannelService
-                .ImportChannelFromYouTubeAsync("UC_new_channel")
-                .ThrowsAsync(new YouTubeQuotaExceededException("quota used up", "quotaExceeded"));
-
-            await Assert.ThrowsAsync<YouTubeQuotaExceededException>(
-                () => _service.ImportVideoAsync("video_with_channel"));
-
-            await _mockVideoService.DidNotReceive().SaveVideoAsync(Arg.Any<Video>());
-        }
-
-        [Fact]
-        public async Task ImportVideoAsync_WhenChannelImportFailsForAnotherReason_SavesTheVideoWithoutAChannel()
-        {
-            var videoDto = new YouTubeVideoDto
-            {
-                Id = "video_with_channel",
-                Snippet = new YouTubeVideoSnippetDto { Title = "Test Video", ChannelId = "UC_new_channel" }
-            };
-            var mappedVideo = new Video { Title = "Test Video", MediaType = MediaType.Video, Platform = "YouTube" };
-            _mockApiClient.GetVideoDetailsAsync("video_with_channel").Returns(videoDto);
-            _mockChannelService
-                .ImportChannelFromYouTubeAsync("UC_new_channel")
-                .ThrowsAsync(new HttpRequestException("connection reset"));
-            _mockMappingService.MapVideoToEntity(videoDto).Returns(mappedVideo);
-            _mockVideoService.SaveVideoAsync(mappedVideo).Returns(new VideoCreationResult(mappedVideo, true));
-
-            var result = await _service.ImportVideoAsync("video_with_channel");
-
-            ((Video)result.Item).ChannelId.Should().BeNull();
-            result.AutoImportedChannel.Should().BeNull();
-            await _mockVideoService.Received(1).SaveVideoAsync(mappedVideo);
         }
 
         [Fact]

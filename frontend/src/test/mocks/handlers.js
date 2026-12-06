@@ -102,6 +102,8 @@ export const handlers = [
   http.get(`${API_BASE}/youtube/auth/status`, () =>
     HttpResponse.json({ configured: false, connected: false }),
   ),
+  // A connected account with no subscriptions, unless a test says otherwise.
+  http.get(`${API_BASE}/youtube/my-subscriptions`, () => HttpResponse.json([])),
   http.post(`${API_BASE}/youtubechannel/:id/import-latest`, ({ params }) =>
     HttpResponse.json({
       success: true, operation: 'youtube-channel-import-latest', channelId: params.id,

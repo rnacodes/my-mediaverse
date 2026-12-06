@@ -32,6 +32,8 @@ public static class YouTubeResponseMapper
                 CustomUrl = video.Channel.CustomUrl,
                 SubscriberCount = video.Channel.SubscriberCount
             } : null,
+            ChannelExternalId = video.ChannelExternalId ?? video.Channel?.ChannelExternalId,
+            ChannelTitle = video.Channel?.Title ?? video.ChannelTitle,
             LengthInSeconds = video.LengthInSeconds,
             ExternalId = video.ExternalId,
             PublishedAt = video.PublishedAt,

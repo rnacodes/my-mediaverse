@@ -314,6 +314,33 @@ namespace MyMediaVerse.UnitTests.Infrastructure
             _mockHttpMessageHandler.Requests.Should().BeEmpty();
         }
 
+        [Fact]
+        public async Task GetMySubscriptionsAsync_ReadsEveryPage_AsTheConnectedAccount()
+        {
+            _tokenProvider.GetAccessTokenAsync(Arg.Any<CancellationToken>()).Returns("owner-token");
+            const string firstPage = "{\"nextPageToken\":\"page-2\",\"items\":[{\"id\":\"sub-1\",\"snippet\":{\"title\":\"One\",\"resourceId\":{\"kind\":\"youtube#channel\",\"channelId\":\"UC1\"}}}]}";
+            const string secondPage = "{\"items\":[{\"id\":\"sub-2\",\"snippet\":{\"title\":\"Two\",\"resourceId\":{\"kind\":\"youtube#channel\",\"channelId\":\"UC2\"}}}]}";
+            _mockHttpMessageHandler.RespondInSequence(
+                TestHttpMessageHandler.Json(HttpStatusCode.OK, firstPage),
+                TestHttpMessageHandler.Json(HttpStatusCode.OK, secondPage));
+
+            var result = await _youtubeApiClient.GetMySubscriptionsAsync();
+
+            result.Select(s => s.Snippet!.ResourceId!.ChannelId).Should().Equal("UC1", "UC2");
+            _mockHttpMessageHandler.Requests.Should().HaveCount(2);
+            _mockHttpMessageHandler.Requests[0].RequestUri!.AbsolutePath.Should().EndWith("/subscriptions");
+            _mockHttpMessageHandler.Requests[0].RequestUri!.Query.Should().Contain("mine=true").And.NotContain("key=");
+            _mockHttpMessageHandler.Requests[1].RequestUri!.Query.Should().Contain("pageToken=page-2");
+        }
+
+        [Fact]
+        public async Task GetMySubscriptionsAsync_Throws_WhenNoAccountIsConnected()
+        {
+            await Assert.ThrowsAsync<YouTubeNotConnectedException>(() => _youtubeApiClient.GetMySubscriptionsAsync());
+
+            _mockHttpMessageHandler.Requests.Should().BeEmpty();
+        }
+
         #endregion
 
         #region GetPlaylistItemsAsync Tests

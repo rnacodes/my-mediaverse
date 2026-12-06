@@ -1261,8 +1261,16 @@ namespace MyMediaVerse.Infrastructure.Migrations
                 {
                     b.HasBaseType("MyMediaVerse.Domain.Entities.BaseMediaItem");
 
+                    b.Property<string>("ChannelExternalId")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
                     b.Property<Guid?>("ChannelId")
                         .HasColumnType("uuid");
+
+                    b.Property<string>("ChannelTitle")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
 
                     b.Property<string>("ExternalId")
                         .HasMaxLength(200)
@@ -1283,6 +1291,9 @@ namespace MyMediaVerse.Infrastructure.Migrations
 
                     b.Property<DateTime?>("YouTubeRefreshedAt")
                         .HasColumnType("timestamp with time zone");
+
+                    b.HasIndex("ChannelExternalId")
+                        .HasFilter("\"ChannelExternalId\" IS NOT NULL");
 
                     b.HasIndex("ChannelId");
 

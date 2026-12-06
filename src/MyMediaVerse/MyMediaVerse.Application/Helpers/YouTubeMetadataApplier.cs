@@ -34,6 +34,11 @@ namespace MyMediaVerse.Application.Helpers
             var seconds = YouTubeHelper.ParseDurationToSeconds(youTube.ContentDetails?.Duration);
             if (seconds > 0) changed |= Set(video.LengthInSeconds, seconds, v => video.LengthInSeconds = v);
 
+            // The publishing channel's YouTube id and name, kept whether or not the channel is
+            // stored. A blank answer leaves the stored values alone.
+            changed |= Overwrite(video.ChannelExternalId, snippet?.ChannelId, v => video.ChannelExternalId = v);
+            changed |= Overwrite(video.ChannelTitle, snippet?.ChannelTitle, v => video.ChannelTitle = v);
+
             if (video.ChannelId == null && storedChannelId.HasValue)
             {
                 video.ChannelId = storedChannelId;

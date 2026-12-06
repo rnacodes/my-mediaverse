@@ -11,6 +11,7 @@ import {
 import WhiteOutlineButton from '@/shared/WhiteOutlineButton';
 import DemoWriteGuard from '@/features/demo/DemoWriteGuard';
 import { DEMO_IMPORT_BLOCKED } from '@/features/demo/demoMessages';
+import YouTubeSubscriptionsTable from './YouTubeSubscriptionsTable';
 
 // What the API callback reports when Google sends the browser back (?youtube=...).
 const RETURN_MESSAGES = {
@@ -26,7 +27,7 @@ const formatDate = (value) => new Date(value).toLocaleDateString(undefined, { mo
 const errorText = (err, fallback) => err?.response?.data?.error || err?.message || fallback;
 
 // Connects the owner's YouTube account (Google sign-in) and lists their playlists, private ones
-// included, for import. Hidden when the server has no OAuth configuration (the demo).
+// included, and their subscriptions, for import. Hidden when the server has no OAuth configuration (the demo).
 function YouTubeAccountCard({ onSnackbar, goToUrl = (url) => window.location.assign(url) }) {
     const [searchParams, setSearchParams] = useSearchParams();
     const [importingId, setImportingId] = useState(null);
@@ -185,6 +186,8 @@ function YouTubeAccountCard({ onSnackbar, goToUrl = (url) => window.location.ass
                                 </Table>
                             )
                         )}
+
+                        <YouTubeSubscriptionsTable enabled={connected} onSnackbar={onSnackbar} />
                     </Box>
                 )}
             </CardContent>

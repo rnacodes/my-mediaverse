@@ -24,6 +24,8 @@ namespace MyMediaVerse.Application.Services
                 Thumbnail = YouTubeHelper.GetBestThumbnailUrl(videoDto.Snippet.Thumbnails),
                 LengthInSeconds = YouTubeHelper.ParseDurationToSeconds(videoDto.ContentDetails?.Duration),
                 PublishedAt = DateTimeNormalizer.ToUtc(videoDto.Snippet.PublishedAt),
+                ChannelExternalId = NullIfBlank(videoDto.Snippet.ChannelId),
+                ChannelTitle = NullIfBlank(videoDto.Snippet.ChannelTitle),
                 DateAdded = DateTime.UtcNow,
                 YouTubeRefreshedAt = DateTime.UtcNow
             };
@@ -141,6 +143,8 @@ namespace MyMediaVerse.Application.Services
                 // Use more detailed information from video details if available
                 video.Description = videoDetails.Snippet.Description ?? video.Description;
                 video.Thumbnail = YouTubeHelper.GetBestThumbnailUrl(videoDetails.Snippet.Thumbnails) ?? video.Thumbnail;
+                video.ChannelExternalId = NullIfBlank(videoDetails.Snippet.ChannelId);
+                video.ChannelTitle = NullIfBlank(videoDetails.Snippet.ChannelTitle);
             }
 
             return video;
@@ -169,5 +173,9 @@ namespace MyMediaVerse.Application.Services
 
             return videos;
         }
+
+        // A missing YouTube value is stored as NULL, never "".
+        private static string? NullIfBlank(string? value) =>
+            string.IsNullOrWhiteSpace(value) ? null : value.Trim();
     }
 }

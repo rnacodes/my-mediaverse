@@ -1299,7 +1299,37 @@ function MediaDetailAccordion({ mediaItem, navigate, videoPlaylists = [], onBook
                 </Link>
               </Box>
             )}
-            
+
+            {/* The channel isn't in the library: show the name the video carries, linked to YouTube */}
+            {!mediaItem.channel && mediaItem.channelTitle && (
+              <Box sx={{
+                display: 'flex',
+                flexDirection: { xs: 'column', sm: 'row' },
+                alignItems: { xs: 'flex-start', sm: 'center' },
+                gap: { xs: 0.5, sm: 0 }
+              }}>
+                <Typography variant="body1" sx={{ mr: 1, minWidth: { sm: '120px' }, fontSize: '0.875rem' }}>
+                  <strong>Channel:</strong>
+                </Typography>
+                {mediaItem.channelExternalId ? (
+                  <Link
+                    href={`https://www.youtube.com/channel/${mediaItem.channelExternalId}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    sx={externalLinkSx}
+                  >
+                    {mediaItem.channelTitle}
+                    <OpenInNew sx={{ fontSize: '0.875rem', ml: 0.5, verticalAlign: 'middle' }} />
+                  </Link>
+                ) : (
+                  <Typography variant="body1" sx={{ fontSize: '0.875rem' }}>{mediaItem.channelTitle}</Typography>
+                )}
+                <Typography component="span" variant="body2" color="text.secondary" sx={{ ml: { sm: 1 }, fontSize: '0.8rem' }}>
+                  (not in your library)
+                </Typography>
+              </Box>
+            )}
+
             {mediaItem.lengthInSeconds !== undefined && mediaItem.lengthInSeconds !== null && mediaItem.lengthInSeconds > 0 && (
               <Box sx={{
                 display: 'flex',

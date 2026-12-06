@@ -254,7 +254,7 @@ namespace MyMediaVerse.Application.Services
                 if (existingChannel != null)
                 {
                     _logger.LogInformation("Channel {ChannelId} already exists, returning existing channel", channelId);
-                    return new YouTubeChannelCreationResult(existingChannel, false);
+                    return new YouTubeChannelCreationResult(existingChannel, false, await LinkStoredVideosAsync(existingChannel));
                 }
 
                 // Fetch channel data from YouTube API
@@ -285,11 +285,11 @@ namespace MyMediaVerse.Application.Services
                     }
 
                     _logger.LogInformation(ex, "Channel {ChannelId} was imported by another request first", channelId);
-                    return new YouTubeChannelCreationResult(winner, false);
+                    return new YouTubeChannelCreationResult(winner, false, await LinkStoredVideosAsync(winner));
                 }
 
                 _logger.LogInformation("Imported YouTube channel {Title} with external ID {ExternalId}", channel.Title, channel.ChannelExternalId);
-                return new YouTubeChannelCreationResult(channel, true);
+                return new YouTubeChannelCreationResult(channel, true, await LinkStoredVideosAsync(channel));
             }
             catch (Exception ex)
             {
@@ -321,6 +321,10 @@ namespace MyMediaVerse.Application.Services
 
                 // What YouTube may overwrite is decided in one place, shared with the refresh run.
                 var changed = YouTubeMetadataApplier.Apply(channel, channelDto);
+
+                // Stored videos from this channel that arrived before it join it now.
+                result.LinkedVideoIds = await YouTubeChannelLinker.LinkStoredVideosAsync(_context, channel);
+                result.LinkedCount = result.LinkedVideoIds.Count;
 
                 channel.LastSyncedAt = DateTime.UtcNow;
                 await _context.SaveChangesAsync();
@@ -439,6 +443,11 @@ namespace MyMediaVerse.Application.Services
                     }
                 }
 
+                // Older stored videos from this channel, beyond the newest uploads, join it too.
+                var olderLinked = await YouTubeChannelLinker.LinkStoredVideosAsync(_context, channel);
+                result.LinkedCount += olderLinked.Count;
+                changedVideoIds.AddRange(olderLinked);
+
                 await _context.SaveChangesAsync();
                 result.CompletedAt = DateTime.UtcNow;
 
@@ -451,6 +460,30 @@ namespace MyMediaVerse.Application.Services
             {
                 _logger.LogError(ex, "Error occurred while importing latest uploads for channel {ChannelId}", channelId);
                 throw;
+            }
+        }
+
+        /// <summary>
+        /// Links the stored videos this channel published and saves. A failure here costs only
+        /// the links: the channel stays imported, and the nightly link step retries them.
+        /// </summary>
+        private async Task<List<Guid>> LinkStoredVideosAsync(YouTubeChannel channel)
+        {
+            try
+            {
+                var linked = await YouTubeChannelLinker.LinkStoredVideosAsync(_context, channel);
+                if (linked.Count > 0)
+                {
+                    await _context.SaveChangesAsync();
+                    _logger.LogInformation("Linked {Count} stored videos to channel {Title}", linked.Count, channel.Title);
+                }
+                return linked;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Could not link stored videos to channel {Title}", channel.Title);
+                _context.ClearChangeTracker();
+                return new List<Guid>();
             }
         }
 
