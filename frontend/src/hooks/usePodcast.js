@@ -284,15 +284,38 @@ export function useImportPodcastEpisodeFromFeed() {
   });
 }
 
+// Marks the rows the bulk import stored as "in your library" in every loaded
+// feed page, matching by guid (or audio URL for items without one).
+const markImportedFeedItems = (data, imported) => {
+  if (!data?.pages) return data;
+  return {
+    ...data,
+    pages: data.pages.map((page) => ({
+      ...page,
+      items: page.items.map((item) => {
+        const match = imported.find((i) => (item.guid ? i.guid === item.guid : i.audioUrl && i.audioUrl === item.audioUrl));
+        return match ? { ...item, existingEpisodeId: match.episodeId } : item;
+      }),
+    })),
+  };
+};
+
 export function useImportPodcastEpisodesFromFeed() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: ({ seriesId, items }) =>
       importPodcastEpisodesFromFeed({ seriesId, items }).then((r) => r.data),
-    onSuccess: (_data, variables) => {
+    onSuccess: (result, variables) => {
+      // The feed pages are patched in place rather than refetched: refetching
+      // every loaded page after each import is what ran into the API's
+      // per-minute rate limit on long feeds.
+      const imported = (result?.items ?? []).filter((i) => i.episodeId && i.status !== 'failed');
+      queryClient.setQueriesData(
+        { queryKey: podcastKeys.series.feedEpisodesAll(variables.seriesId) },
+        (data) => markImportedFeedItems(data, imported),
+      );
       queryClient.invalidateQueries({ queryKey: podcastKeys.episodes.lists() });
       queryClient.invalidateQueries({ queryKey: podcastKeys.series.episodes(variables.seriesId) });
-      queryClient.invalidateQueries({ queryKey: podcastKeys.series.feedEpisodesAll(variables.seriesId) });
       queryClient.invalidateQueries({ queryKey: mediaKeys.lists() });
     },
   });

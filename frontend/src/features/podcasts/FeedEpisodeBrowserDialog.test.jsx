@@ -141,6 +141,51 @@ describe('FeedEpisodeBrowserDialog', () => {
     expect(screen.getByRole('checkbox', { name: /select episode 1/i })).not.toBeChecked();
   });
 
+  it('marks imported rows as in the library without reading the feed again', async () => {
+    let feedReads = 0;
+    server.use(
+      http.get(`${API_BASE}/podcast/series/:id/feed-episodes`, () => {
+        feedReads += 1;
+        return HttpResponse.json(
+          makeFeedEpisodesPage({ feedItemCount: 2, items: items(2) }),
+        );
+      }),
+      http.post(`${API_BASE}/podcast/episodes/from-feed/bulk`, () =>
+        HttpResponse.json({
+          seriesId: SERIES_ID, createdCount: 1, existingCount: 0, failedCount: 0,
+          items: [{ guid: 'guid-1', status: 'created', episodeId: 'ep-new', title: 'Episode 1' }],
+        }),
+      ),
+    );
+
+    const { user, onSnackbar } = renderDialog();
+    await user.click(await screen.findByRole('checkbox', { name: /select episode 1/i }));
+    await user.click(screen.getByRole('button', { name: /import selected \(1\)/i }));
+
+    expect(await screen.findByRole('button', { name: /view episode 1/i })).toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: /select episode 2/i })).toBeInTheDocument();
+    await waitFor(() => expect(onSnackbar).toHaveBeenCalled());
+    expect(feedReads).toBe(1);
+  });
+
+  it('keeps the episodes on screen when "Load More" is rate limited (429)', async () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    server.use(
+      http.get(`${API_BASE}/podcast/series/:id/feed-episodes`, ({ request }) => {
+        const offset = Number(new URL(request.url).searchParams.get('offset'));
+        if (offset > 0) return new HttpResponse(null, { status: 429 });
+        return HttpResponse.json(makeFeedEpisodesPage({ feedItemCount: 60, items: items(50) }));
+      }),
+    );
+
+    const { user } = renderDialog();
+    await user.click(await screen.findByRole('button', { name: /load more/i }));
+
+    expect(await screen.findByText(/too many requests in the last minute/i)).toBeInTheDocument();
+    expect(screen.getByText('Episode 1')).toBeInTheDocument();
+    consoleError.mockRestore();
+  });
+
   it('selects every importable row shown with "Select all shown"', async () => {
     server.use(
       http.get(`${API_BASE}/podcast/series/:id/feed-episodes`, () =>
