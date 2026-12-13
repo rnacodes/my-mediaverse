@@ -28,7 +28,10 @@ const formatDuration = (seconds) => {
     return h > 0 ? `${h}:${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}` : `${m}:${s.toString().padStart(2, '0')}`;
 };
 
-const errorText = (err, fallback) => err?.response?.data?.error || fallback;
+// The API's rate limiter answers 429 with no message of its own.
+const errorText = (err, fallback) =>
+    err?.response?.data?.error
+    || (err?.response?.status === 429 ? 'Too many requests in the last minute. Wait a moment and try again.' : fallback);
 
 // A feed item is identified by its guid, or by its audio URL when it has none.
 const itemKey = (item) => item.guid || item.audioUrl || item.title;
@@ -245,7 +248,7 @@ function FeedEpisodeBrowserDialog({ open, onClose, seriesId, onSnackbar }) {
 
                 {feedQuery.isLoading || refreshing ? (
                     <Box textAlign="center" py={4}><CircularProgress /><Typography sx={{ mt: 2 }}>Reading the feed...</Typography></Box>
-                ) : feedQuery.isError ? (
+                ) : feedQuery.isError && items.length === 0 ? (
                     <Alert severity="error">
                         {errorText(feedQuery.error, "Couldn't read this show's feed. Try again later.")}
                     </Alert>
@@ -284,6 +287,12 @@ function FeedEpisodeBrowserDialog({ open, onClose, seriesId, onSnackbar }) {
                                 ))}
                             </List>
                         </Paper>
+                        {feedQuery.isError && (
+                            // A failed reload or "Load More" keeps the episodes already shown.
+                            <Alert severity="warning" sx={{ mt: 2 }}>
+                                {errorText(feedQuery.error, "Couldn't load more episodes. Try again in a moment.")}
+                            </Alert>
+                        )}
                         <Box sx={{ mt: 2, display: 'flex', flexWrap: 'wrap', gap: 1, justifyContent: 'space-between', alignItems: 'center' }}>
                             <Typography variant="caption" color="text.secondary">{countText}</Typography>
                             {feedQuery.hasNextPage && (
