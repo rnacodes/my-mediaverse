@@ -15,6 +15,10 @@ namespace MyMediaVerse.DTOs
         [JsonPropertyName("feedItemCount")]
         public int FeedItemCount { get; set; }
 
+        /// <summary>Items left after the search and filters; equals FeedItemCount when none are given.</summary>
+        [JsonPropertyName("matchCount")]
+        public int MatchCount { get; set; }
+
         [JsonPropertyName("offset")]
         public int Offset { get; set; }
 

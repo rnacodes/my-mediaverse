@@ -81,7 +81,7 @@ describe('podcastKeys', () => {
 
   it('nests the feed-episodes pages under the series prefix so one invalidation clears them all', () => {
     expect(podcastKeys.series.feedEpisodesAll('s-1')).toEqual(['podcast', 'series', 'feedEpisodes', 's-1']);
-    expect(podcastKeys.series.feedEpisodes('s-1', 20)).toEqual([
+    expect(podcastKeys.series.feedEpisodes('s-1', { limit: 20 })).toEqual([
       'podcast', 'series', 'feedEpisodes', 's-1', { limit: 20 },
     ]);
   });

@@ -5,7 +5,7 @@ import {
     Card, CardContent, CircularProgress, Alert, Chip,
     Accordion, AccordionSummary, AccordionDetails
 } from '@mui/material';
-import { Search, Download, Podcasts, ExpandMore, OpenInNew, Visibility } from '@mui/icons-material';
+import { Search, Download, Podcasts, ExpandMore, OpenInNew, Visibility, PlaylistAdd } from '@mui/icons-material';
 import { usePodcastDirectorySearch, useImportPodcastSeriesFromFeed } from '@/hooks/usePodcast';
 import WhiteOutlineButton from '@/shared/WhiteOutlineButton';
 import DemoWriteGuard from '@/features/demo/DemoWriteGuard';
@@ -15,6 +15,7 @@ import { getPlaceholderImage } from '@/utils/mediaImageUtils';
 import AttributionBadge from '@/shared/AttributionBadge';
 import SafeImage from './SafeImage';
 import { parseFeedInput } from './parseFeedInput';
+import FeedEpisodeBrowserDialog from '@/features/podcasts/FeedEpisodeBrowserDialog';
 
 const PAGE_SIZE = 10;
 
@@ -33,6 +34,8 @@ function PodcastImportSection({ expanded, onAccordionChange, onSnackbar }) {
     const [feedInput, setFeedInput] = useState('');
     const [inputError, setInputError] = useState('');
     const [displayedCount, setDisplayedCount] = useState(PAGE_SIZE);
+    // A show already in the library whose feed episodes are open in the browser dialog.
+    const [browseSeriesId, setBrowseSeriesId] = useState(null);
 
     const directorySearch = usePodcastDirectorySearch(submittedTerm);
     const importSeries = useImportPodcastSeriesFromFeed();
@@ -216,7 +219,7 @@ function PodcastImportSection({ expanded, onAccordionChange, onSnackbar }) {
                                                         {podcast.source === 'podcastindex' && (
                                                             <AttributionBadge provider="podcastindex" sx={{ mb: 1 }} />
                                                         )}
-                                                        <Box sx={{ display: 'flex', gap: 1 }}>
+                                                        <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
                                                             {podcast.storeUrl && (
                                                                 <WhiteOutlineButton
                                                                     size="small"
@@ -229,14 +232,24 @@ function PodcastImportSection({ expanded, onAccordionChange, onSnackbar }) {
                                                                 </WhiteOutlineButton>
                                                             )}
                                                             {podcast.existingSeriesId ? (
-                                                                <Button
-                                                                    variant="contained"
-                                                                    size="small"
-                                                                    onClick={() => navigate(`/podcast-series/${podcast.existingSeriesId}`)}
-                                                                    startIcon={<Visibility />}
-                                                                >
-                                                                    View in library
-                                                                </Button>
+                                                                <>
+                                                                    <Button
+                                                                        variant="contained"
+                                                                        size="small"
+                                                                        onClick={() => navigate(`/podcast-series/${podcast.existingSeriesId}`)}
+                                                                        startIcon={<Visibility />}
+                                                                    >
+                                                                        View in library
+                                                                    </Button>
+                                                                    <Button
+                                                                        variant="contained"
+                                                                        size="small"
+                                                                        onClick={() => setBrowseSeriesId(podcast.existingSeriesId)}
+                                                                        startIcon={<PlaylistAdd />}
+                                                                    >
+                                                                        Browse episodes
+                                                                    </Button>
+                                                                </>
                                                             ) : (
                                                                 <DemoWriteGuard title={DEMO_IMPORT_BLOCKED}>
                                                                     <Button
@@ -318,6 +331,12 @@ function PodcastImportSection({ expanded, onAccordionChange, onSnackbar }) {
                         </Alert>
                     )}
                 </Box>
+                <FeedEpisodeBrowserDialog
+                    open={!!browseSeriesId}
+                    seriesId={browseSeriesId}
+                    onClose={() => setBrowseSeriesId(null)}
+                    onSnackbar={onSnackbar}
+                />
             </AccordionDetails>
         </Accordion>
     );

@@ -684,16 +684,20 @@ namespace MyMediaVerse.Web.API.Controllers
 
         // ============ PODCAST EPISODE ENDPOINTS ============
 
-        // GET: api/podcast/series/{seriesId}/feed-episodes?offset=&limit=&refresh=
+        // GET: api/podcast/series/{seriesId}/feed-episodes?offset=&limit=&refresh=&q=&sort=newest|oldest&hideImported=
         // Pages through the series' live feed (cached briefly), marking items already in the library.
+        // q searches titles and descriptions, or matches an episode number ("212") or "S2E5".
         [EnableRateLimiting(RateLimitingExtensions.ExternalProxyPolicy)]
         [HttpGet("series/{seriesId}/feed-episodes")]
         public async Task<ActionResult<PodcastFeedEpisodesPageDto>> GetFeedEpisodes(
-            Guid seriesId, [FromQuery] int offset = 0, [FromQuery] int limit = 20, [FromQuery] bool refresh = false)
+            Guid seriesId, [FromQuery] int offset = 0, [FromQuery] int limit = 20, [FromQuery] bool refresh = false,
+            [FromQuery] string? q = null, [FromQuery] string? sort = null, [FromQuery] bool hideImported = false)
         {
             try
             {
-                return Ok(await _feedBrowserService.GetFeedEpisodesAsync(seriesId, offset, limit, refresh, HttpContext.RequestAborted));
+                var oldestFirst = string.Equals(sort, "oldest", StringComparison.OrdinalIgnoreCase);
+                return Ok(await _feedBrowserService.GetFeedEpisodesAsync(
+                    seriesId, offset, limit, refresh, HttpContext.RequestAborted, q, oldestFirst, hideImported));
             }
             catch (KeyNotFoundException)
             {
@@ -759,6 +763,57 @@ namespace MyMediaVerse.Web.API.Controllers
             {
                 _logger.LogError(ex, "Error importing an episode from the feed of podcast series {SeriesId}", dto?.SeriesId);
                 return StatusCode(500, new { error = "Failed to import the podcast episode" });
+            }
+        }
+
+        // POST: api/podcast/episodes/from-feed/bulk  { seriesId, items: [{ guid?, audioUrl? }] }
+        // Imports up to 50 items of the series' feed, reading the feed once and reindexing once at the end.
+        // 200 with per-item results; items that cannot be imported are reported as failed.
+        // Explicit [Authorize]: this endpoint writes to the library and fetches the feed per request.
+        [Authorize]
+        [EnableRateLimiting(RateLimitingExtensions.ExternalProxyPolicy)]
+        [HttpPost("episodes/from-feed/bulk")]
+        public async Task<ActionResult<PodcastFeedBulkImportResultDto>> ImportEpisodesFromFeed(
+            [FromBody] ImportPodcastEpisodesFromFeedDto dto)
+        {
+            try
+            {
+                if (dto == null || dto.SeriesId == Guid.Empty)
+                {
+                    return BadRequest(new { error = "A series id is required." });
+                }
+
+                var result = await _feedBrowserService.ImportEpisodesFromFeedAsync(
+                    dto.SeriesId, dto.Items ?? new List<PodcastFeedItemRefDto>(), HttpContext.RequestAborted);
+
+                var createdIds = result.Items
+                    .Where(i => i.Status == "created" && i.EpisodeId.HasValue)
+                    .Select(i => i.EpisodeId!.Value)
+                    .ToList();
+                await _importReindexService.ReindexItemsAfterImportAsync(createdIds, "podcast episode bulk import");
+
+                return Ok(result);
+            }
+            catch (ArgumentException ex)
+            {
+                return BadRequest(new { error = ex.Message });
+            }
+            catch (KeyNotFoundException ex)
+            {
+                return NotFound(new { error = ex.Message });
+            }
+            catch (InvalidOperationException ex)
+            {
+                return BadRequest(new { error = ex.Message });
+            }
+            catch (PodcastFeedException ex)
+            {
+                return StatusCode(502, new { error = ex.Message });
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error bulk importing episodes from the feed of podcast series {SeriesId}", dto?.SeriesId);
+                return StatusCode(500, new { error = "Failed to import the podcast episodes" });
             }
         }
 

@@ -119,6 +119,26 @@ describe('PodcastImportSection', () => {
     expect(screen.queryByRole('button', { name: /^import$/i })).not.toBeInTheDocument();
   });
 
+  it('opens the feed episode browser for a show that is already stored', async () => {
+    let browsedSeriesId;
+    server.use(
+      http.get(`${API_BASE}/podcast/directory/search`, () =>
+        HttpResponse.json([makeDirectoryResult({ existingSeriesId: 'series-7' })]),
+      ),
+      http.get(`${API_BASE}/podcast/series/:seriesId/feed-episodes`, ({ params }) => {
+        browsedSeriesId = params.seriesId;
+        return HttpResponse.json({ seriesId: params.seriesId, feedItemCount: 0, matchCount: 0, offset: 0, limit: 50, items: [] });
+      }),
+    );
+
+    const { user } = renderExpanded();
+    await searchFor(user, 'test');
+    await user.click(await screen.findByRole('button', { name: /browse episodes/i }));
+
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+    await waitFor(() => expect(browsedSeriesId).toBe('series-7'));
+  });
+
   it('credits Podcast Index on a row it resolved', async () => {
     server.use(
       http.get(`${API_BASE}/podcast/directory/search`, () =>

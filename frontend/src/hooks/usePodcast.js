@@ -16,6 +16,7 @@ import {
   importPodcastSeriesFromFeed,
   getPodcastFeedEpisodes,
   importPodcastEpisodeFromFeed,
+  importPodcastEpisodesFromFeed,
   getEpisodesBySeriesId,
   getPodcastEpisodeById,
   getAllPodcastEpisodes,
@@ -82,14 +83,22 @@ export function useEpisodesBySeriesId(seriesId, options = {}) {
 
 // Pages through the series' feed (not the library). Each page is an offset into
 // the feed; there is another page while the offset has not reached feedItemCount.
-export function usePodcastFeedEpisodes(seriesId, { limit = 20 } = {}, options = {}) {
+// Pages through the series' feed. q, sort and hideImported are applied by the
+// server across the whole feed, so each combination is its own query.
+export function usePodcastFeedEpisodes(
+  seriesId,
+  { limit = 20, q = '', sort = 'newest', hideImported = false } = {},
+  options = {},
+) {
   return useInfiniteQuery({
-    queryKey: podcastKeys.series.feedEpisodes(seriesId, limit),
-    queryFn: async ({ pageParam }) => (await getPodcastFeedEpisodes(seriesId, { offset: pageParam, limit })).data,
+    queryKey: podcastKeys.series.feedEpisodes(seriesId, { limit, q, sort, hideImported }),
+    queryFn: async ({ pageParam }) =>
+      (await getPodcastFeedEpisodes(seriesId, { offset: pageParam, limit, q, sort, hideImported })).data,
     initialPageParam: 0,
     getNextPageParam: (lastPage) => {
       const next = lastPage.offset + lastPage.items.length;
-      return lastPage.items.length > 0 && next < lastPage.feedItemCount ? next : undefined;
+      const total = lastPage.matchCount ?? lastPage.feedItemCount;
+      return lastPage.items.length > 0 && next < total ? next : undefined;
     },
     enabled: !!seriesId,
     ...options,
@@ -271,6 +280,20 @@ export function useImportPodcastEpisodeFromFeed() {
       queryClient.invalidateQueries({ queryKey: podcastKeys.episodes.lists() });
       queryClient.invalidateQueries({ queryKey: podcastKeys.series.episodes(variables.seriesId) });
       queryClient.invalidateQueries({ queryKey: podcastKeys.series.feedEpisodesAll(variables.seriesId) });
+    },
+  });
+}
+
+export function useImportPodcastEpisodesFromFeed() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ seriesId, items }) =>
+      importPodcastEpisodesFromFeed({ seriesId, items }).then((r) => r.data),
+    onSuccess: (_data, variables) => {
+      queryClient.invalidateQueries({ queryKey: podcastKeys.episodes.lists() });
+      queryClient.invalidateQueries({ queryKey: podcastKeys.series.episodes(variables.seriesId) });
+      queryClient.invalidateQueries({ queryKey: podcastKeys.series.feedEpisodesAll(variables.seriesId) });
+      queryClient.invalidateQueries({ queryKey: mediaKeys.lists() });
     },
   });
 }
