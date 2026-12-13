@@ -5,6 +5,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using MyMediaVerse.Application.Services;
 using MyMediaVerse.Domain.Entities;
+using MyMediaVerse.DTOs;
 using MyMediaVerse.Shared.Configuration;
 using MyMediaVerse.Shared.DTOs.Podcasts;
 using MyMediaVerse.Shared.Exceptions;
@@ -179,6 +180,94 @@ namespace MyMediaVerse.UnitTests.Application
             await ((Func<Task>)(() => _service.ImportEpisodeFromFeedAsync(series.Id, "missing", null))).Should().ThrowAsync<KeyNotFoundException>();
             await ((Func<Task>)(() => _service.ImportEpisodeFromFeedAsync(series.Id, "g2", null))).Should().ThrowAsync<KeyNotFoundException>();
             (await Context.PodcastEpisodes.CountAsync()).Should().Be(0);
+        }
+
+        private static PodcastFeed SearchFeed() => new()
+        {
+            Series = new FeedSeries { Title = "Show" },
+            Episodes = new List<FeedEpisode>
+            {
+                new() { Guid = "sea", Title = "The Sea Peoples", SeasonNumber = 1, EpisodeNumber = 12, PublishedAt = Newest, EnclosureUrl = "https://cdn.example.com/a.mp3" },
+                new() { Guid = "212", Title = "Episode 212: Midnight", PublishedAt = Newest.AddDays(-1), EnclosureUrl = "https://cdn.example.com/b.mp3" },
+                new() { Guid = "bonus", Title = "Bonus 2120", Description = "All about the SEA", PublishedAt = Newest.AddDays(-2), EnclosureUrl = "https://cdn.example.com/c.mp3" },
+                new() { Guid = "undated", Title = "Sea shanty special", EnclosureUrl = "https://cdn.example.com/d.mp3" }
+            },
+            TotalItemCount = 4
+        };
+
+        [Theory]
+        [InlineData("sea", false, new[] { "sea", "bonus", "undated" })]
+        [InlineData("  SEA  ", true, new[] { "bonus", "sea", "undated" })]
+        [InlineData("sea peoples", false, new[] { "sea" })]
+        [InlineData("212", false, new[] { "212" })]
+        [InlineData("#12", false, new[] { "sea" })]
+        [InlineData("s1e12", false, new[] { "sea" })]
+        [InlineData("S1 E13", false, new string[0])]
+        [InlineData(null, true, new[] { "bonus", "212", "sea", "undated" })]
+        public async Task GetFeedEpisodesAsync_SearchesAndSorts_TheWholeFeed(string? search, bool oldestFirst, string[] expectedGuids)
+        {
+            var series = await SeedSeriesAsync();
+            _reader.ReadAsync(FeedUrl, Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(SearchFeed());
+
+            var page = await _service.GetFeedEpisodesAsync(series.Id, 0, 50, search: search, oldestFirst: oldestFirst);
+
+            page.Items.Select(i => i.Guid).Should().Equal(expectedGuids);
+            page.MatchCount.Should().Be(expectedGuids.Length);
+            page.FeedItemCount.Should().Be(4);
+        }
+
+        [Fact]
+        public async Task GetFeedEpisodesAsync_HideImported_LeavesOutStoredEpisodes_BeforePaging()
+        {
+            var series = await SeedSeriesAsync();
+            Context.PodcastEpisodes.Add(new PodcastEpisode
+            {
+                Title = "Stored", MediaType = MediaType.Podcast, SeriesId = series.Id, RssGuid = "sea"
+            });
+            await Context.SaveChangesAsync();
+            _reader.ReadAsync(FeedUrl, Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(SearchFeed());
+
+            var page = await _service.GetFeedEpisodesAsync(series.Id, 0, 1, hideImported: true);
+
+            page.MatchCount.Should().Be(3);
+            page.Items.Select(i => i.Guid).Should().Equal("212");
+        }
+
+        [Fact]
+        public async Task ImportEpisodesFromFeedAsync_ReportsEachItem_AndReadsTheFeedOnce()
+        {
+            var series = await SeedSeriesAsync();
+            _reader.ReadAsync(FeedUrl, Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(Feed(5));
+
+            var result = await _service.ImportEpisodesFromFeedAsync(series.Id, new List<PodcastFeedItemRefDto>
+            {
+                new() { Guid = "g4" },
+                new() { AudioUrl = "https://cdn.example.com/3.mp3" },
+                new() { Guid = "g4" },
+                new() { Guid = "missing" },
+                new() { Guid = "g2" },
+                new()
+            });
+
+            result.CreatedCount.Should().Be(2);
+            result.ExistingCount.Should().Be(1);
+            result.FailedCount.Should().Be(3);
+            result.Items.Select(i => i.Status).Should().Equal("created", "created", "existing", "failed", "failed", "failed");
+            result.Items[2].EpisodeId.Should().Be(result.Items[0].EpisodeId!.Value);
+            result.Items[3].Error.Should().NotBeNullOrEmpty();
+            (await Context.PodcastEpisodes.CountAsync()).Should().Be(2);
+            await _reader.Received(1).ReadAsync(FeedUrl, Arg.Any<int>(), Arg.Any<CancellationToken>());
+        }
+
+        [Fact]
+        public async Task ImportEpisodesFromFeedAsync_RejectsEmptyAndOversizedLists()
+        {
+            var series = await SeedSeriesAsync();
+            var tooMany = Enumerable.Range(0, PodcastFeedBrowserService.MaxBulkImportItems + 1)
+                .Select(i => new PodcastFeedItemRefDto { Guid = $"g{i}" }).ToList();
+
+            await ((Func<Task>)(() => _service.ImportEpisodesFromFeedAsync(series.Id, new List<PodcastFeedItemRefDto>()))).Should().ThrowAsync<ArgumentException>();
+            await ((Func<Task>)(() => _service.ImportEpisodesFromFeedAsync(series.Id, tooMany))).Should().ThrowAsync<ArgumentException>();
         }
     }
 }

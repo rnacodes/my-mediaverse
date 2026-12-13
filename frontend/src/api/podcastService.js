@@ -124,10 +124,18 @@ export const importPodcastsFromDataset = (file) => {
 
 /**
  * Read a page of episodes straight from the series' feed (not the library).
- * refresh bypasses the server's short-lived feed cache.
+ * refresh bypasses the server's short-lived feed cache. q searches titles and
+ * descriptions (or an episode number like "212" or "S2E5"), sort is 'newest' or
+ * 'oldest', and hideImported leaves out episodes already in the library.
  */
-export const getPodcastFeedEpisodes = (seriesId, { offset = 0, limit = 20, refresh = false } = {}) => {
-    return apiClient.get(`/podcast/series/${seriesId}/feed-episodes`, { params: { offset, limit, refresh } });
+export const getPodcastFeedEpisodes = (
+    seriesId,
+    { offset = 0, limit = 20, refresh = false, q = '', sort = 'newest', hideImported = false } = {},
+) => {
+    const params = { offset, limit, refresh, sort };
+    if (q) params.q = q;
+    if (hideImported) params.hideImported = true;
+    return apiClient.get(`/podcast/series/${seriesId}/feed-episodes`, { params });
 };
 
 /**
@@ -136,6 +144,14 @@ export const getPodcastFeedEpisodes = (seriesId, { offset = 0, limit = 20, refre
  */
 export const importPodcastEpisodeFromFeed = ({ seriesId, guid, audioUrl }) => {
     return apiClient.post('/podcast/episodes/from-feed', { seriesId, guid, audioUrl });
+};
+
+/**
+ * Import up to 50 episodes from the series' feed in one request. items are
+ * { guid } or { audioUrl }; the response reports each one as created, existing or failed.
+ */
+export const importPodcastEpisodesFromFeed = ({ seriesId, items }) => {
+    return apiClient.post('/podcast/episodes/from-feed/bulk', { seriesId, items });
 };
 
 export const getEpisodesBySeriesId = (seriesId) => {

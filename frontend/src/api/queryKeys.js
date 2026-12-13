@@ -24,7 +24,7 @@ export const podcastKeys = {
     subscribed: () => [...podcastKeys.series.all, 'subscribed'],
     episodes: (seriesId) => [...podcastKeys.series.all, 'episodes', seriesId],
     feedEpisodesAll: (seriesId) => [...podcastKeys.series.all, 'feedEpisodes', seriesId],
-    feedEpisodes: (seriesId, limit) => [...podcastKeys.series.feedEpisodesAll(seriesId), { limit }],
+    feedEpisodes: (seriesId, params) => [...podcastKeys.series.feedEpisodesAll(seriesId), params],
   },
   episodes: {
     all: ['podcast', 'episode'],

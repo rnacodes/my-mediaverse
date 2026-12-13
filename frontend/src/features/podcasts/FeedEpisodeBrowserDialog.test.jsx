@@ -3,14 +3,13 @@ import { http, HttpResponse } from 'msw';
 import { renderWithProviders, screen, within, waitFor } from '@/test/test-utils';
 import { server } from '@/test/mocks/server';
 import { API_BASE } from '@/test/mocks/handlers';
-import { makeFeedEpisodeItem, makeFeedEpisodesPage, makePodcastEpisode } from '@/test/factories/podcast';
+import { makeFeedEpisodeItem, makeFeedEpisodesPage } from '@/test/factories/podcast';
 import FeedEpisodeBrowserDialog from './FeedEpisodeBrowserDialog';
 
 // FeedEpisodeBrowserDialog pages through GET /podcast/series/:id/feed-episodes
-// (offset/limit; refresh=true makes the server re-read the feed) and imports a
-// row with POST /podcast/episodes/from-feed (201 new, 200 already stored). It
-// fetches nothing while closed. After an import it refetches the loaded pages,
-// which is how a row flips from "import" to "in your library".
+// (offset/limit plus q/sort/hideImported, applied by the server; refresh=true
+// makes the server re-read the feed) and imports the checked rows with one
+// POST /podcast/episodes/from-feed/bulk. It fetches nothing while closed.
 vi.setConfig({ testTimeout: 30000 });
 
 const SERIES_ID = 'podcast-series-1';
@@ -48,100 +47,131 @@ describe('FeedEpisodeBrowserDialog', () => {
     expect(called).toBe(false);
   });
 
-  it('lists the first page with date and duration, and loads the next page by offset', async () => {
+  it('lists the first page with episode details, and loads the next page by offset', async () => {
     const offsets = [];
     server.use(
       http.get(`${API_BASE}/podcast/series/:id/feed-episodes`, ({ request }) => {
         const offset = Number(new URL(request.url).searchParams.get('offset'));
         offsets.push(offset);
-        return HttpResponse.json(
-          makeFeedEpisodesPage({
-            feedItemCount: 25,
-            offset,
-            items: offset === 0 ? items(20) : items(5, 21),
-          }),
-        );
+        const page = offset === 0
+          ? [makeFeedEpisodeItem({ guid: 'guid-1', title: 'Episode 1', seasonNumber: 2, episodeNumber: 5 }), ...items(49, 2)]
+          : items(5, 51);
+        return HttpResponse.json(makeFeedEpisodesPage({ feedItemCount: 55, matchCount: 55, offset, items: page }));
       }),
     );
 
     const { user } = renderDialog();
 
     expect(await screen.findByText('Episode 1')).toBeInTheDocument();
-    expect(screen.getAllByText('30:00').length).toBe(20);
-    expect(screen.getByText(/showing 20 of 25 episodes/i)).toBeInTheDocument();
+    expect(screen.getByText(/S2 · E5 · .* · 30:00/)).toBeInTheDocument();
+    expect(screen.getByText(/showing 50 of 55 episodes in the feed/i)).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: /load 20 more/i }));
+    await user.click(screen.getByRole('button', { name: /load more/i }));
 
-    expect(await screen.findByText('Episode 25')).toBeInTheDocument();
-    expect(screen.getByText(/showing 25 of 25 episodes/i)).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /load 20 more/i })).not.toBeInTheDocument();
-    expect(offsets).toEqual([0, 20]);
+    expect(await screen.findByText('Episode 55')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /load more/i })).not.toBeInTheDocument();
+    expect(offsets).toEqual([0, 50]);
   });
 
-  it('imports a row by its guid, then shows it as in the library', async () => {
+  it('sends the search, sort and hide-imported choices to the server', async () => {
+    const requests = [];
+    server.use(
+      http.get(`${API_BASE}/podcast/series/:id/feed-episodes`, ({ request }) => {
+        const params = new URL(request.url).searchParams;
+        requests.push({ q: params.get('q'), sort: params.get('sort'), hideImported: params.get('hideImported') });
+        return HttpResponse.json(
+          makeFeedEpisodesPage({ feedItemCount: 300, matchCount: 1, items: [makeFeedEpisodeItem({ title: 'Episode 212' })] }),
+        );
+      }),
+    );
+
+    const { user } = renderDialog();
+    await screen.findByText('Episode 212');
+
+    await user.type(screen.getByRole('textbox', { name: /search episodes/i }), '212');
+    await waitFor(() => expect(requests.at(-1)).toEqual({ q: '212', sort: 'newest', hideImported: null }));
+    expect(await screen.findByText(/showing 1 of 1 matching episodes \(300 in the feed\)/i)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Oldest' }));
+    await user.click(screen.getByRole('checkbox', { name: /hide imported/i }));
+
+    await waitFor(() => expect(requests.at(-1)).toEqual({ q: '212', sort: 'oldest', hideImported: 'true' }));
+  });
+
+  it('imports the selected rows in one bulk request, by guid or by audio URL', async () => {
     let captured;
-    let imported = false;
     server.use(
       http.get(`${API_BASE}/podcast/series/:id/feed-episodes`, () =>
         HttpResponse.json(
           makeFeedEpisodesPage({
-            feedItemCount: 1,
+            feedItemCount: 3,
             items: [
-              makeFeedEpisodeItem({
-                guid: 'guid-1',
-                title: 'Episode 1',
-                existingEpisodeId: imported ? 'ep-new' : null,
-              }),
+              makeFeedEpisodeItem({ guid: 'guid-1', title: 'Episode 1' }),
+              makeFeedEpisodeItem({ guid: null, title: 'No Guid', audioUrl: 'https://example.com/a.mp3' }),
+              makeFeedEpisodeItem({ guid: 'guid-3', title: 'Episode 3' }),
             ],
           }),
         ),
       ),
-      http.post(`${API_BASE}/podcast/episodes/from-feed`, async ({ request }) => {
+      http.post(`${API_BASE}/podcast/episodes/from-feed/bulk`, async ({ request }) => {
         captured = await request.json();
-        imported = true;
-        return HttpResponse.json(makePodcastEpisode({ id: 'ep-new', title: 'Episode 1' }), { status: 201 });
+        return HttpResponse.json({
+          seriesId: SERIES_ID, createdCount: 1, existingCount: 1, failedCount: 0, items: [],
+        });
       }),
     );
 
     const { user, onSnackbar } = renderDialog();
 
-    await user.click(await screen.findByRole('button', { name: /import episode 1/i }));
+    await screen.findByText('Episode 1');
+    expect(screen.getByRole('button', { name: /import selected/i })).toBeDisabled();
 
-    expect(await screen.findByRole('button', { name: /view episode 1/i })).toBeInTheDocument();
-    expect(captured).toEqual({ seriesId: SERIES_ID, guid: 'guid-1' });
-    expect(onSnackbar).toHaveBeenCalledWith(expect.objectContaining({ severity: 'success' }));
+    await user.click(screen.getByRole('checkbox', { name: /select episode 1/i }));
+    await user.click(screen.getByRole('checkbox', { name: /select no guid/i }));
+    await user.click(screen.getByRole('button', { name: /import selected \(2\)/i }));
+
+    await waitFor(() => expect(captured).toEqual({
+      seriesId: SERIES_ID,
+      items: [{ guid: 'guid-1' }, { audioUrl: 'https://example.com/a.mp3' }],
+    }));
+    await waitFor(() => expect(onSnackbar).toHaveBeenCalledWith(expect.objectContaining({
+      severity: 'success',
+      message: 'Imported 1 episode · 1 already in your library',
+    })));
+    expect(screen.getByRole('checkbox', { name: /select episode 1/i })).not.toBeChecked();
   });
 
-  it('falls back to the audio URL for a feed item with no guid', async () => {
-    let captured;
+  it('selects every importable row shown with "Select all shown"', async () => {
     server.use(
       http.get(`${API_BASE}/podcast/series/:id/feed-episodes`, () =>
         HttpResponse.json(
           makeFeedEpisodesPage({
-            feedItemCount: 1,
-            items: [makeFeedEpisodeItem({ guid: null, title: 'No Guid', audioUrl: 'https://example.com/a.mp3' })],
+            feedItemCount: 3,
+            items: [
+              ...items(2),
+              makeFeedEpisodeItem({ title: 'Stored', existingEpisodeId: 'ep-1' }),
+            ],
           }),
         ),
       ),
-      http.post(`${API_BASE}/podcast/episodes/from-feed`, async ({ request }) => {
-        captured = await request.json();
-        return HttpResponse.json(makePodcastEpisode(), { status: 201 });
-      }),
     );
 
     const { user } = renderDialog();
-    await user.click(await screen.findByRole('button', { name: /import no guid/i }));
+    await user.click(await screen.findByRole('checkbox', { name: /select all shown/i }));
 
-    await waitFor(() => expect(captured).toEqual({ seriesId: SERIES_ID, audioUrl: 'https://example.com/a.mp3' }));
+    expect(screen.getByRole('button', { name: /import selected \(2\)/i })).toBeEnabled();
   });
 
-  it('offers no import for an item that cannot be identified', async () => {
+  it('links stored rows to the library and offers nothing for unidentifiable ones', async () => {
     server.use(
       http.get(`${API_BASE}/podcast/series/:id/feed-episodes`, () =>
         HttpResponse.json(
           makeFeedEpisodesPage({
-            feedItemCount: 1,
-            items: [makeFeedEpisodeItem({ title: 'Broken Item', importable: false })],
+            feedItemCount: 2,
+            items: [
+              makeFeedEpisodeItem({ title: 'Stored', existingEpisodeId: 'ep-1' }),
+              makeFeedEpisodeItem({ title: 'Broken Item', importable: false }),
+            ],
           }),
         ),
       ),
@@ -149,7 +179,9 @@ describe('FeedEpisodeBrowserDialog', () => {
 
     renderDialog();
 
-    const row = (await screen.findByText('Broken Item')).closest('tr');
+    expect(await screen.findByRole('button', { name: /view stored/i })).toBeInTheDocument();
+    const row = screen.getByText('Broken Item').closest('li');
+    expect(within(row).queryByRole('checkbox')).not.toBeInTheDocument();
     expect(within(row).queryByRole('button')).not.toBeInTheDocument();
   });
 
