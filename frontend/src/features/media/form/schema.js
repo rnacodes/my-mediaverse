@@ -265,7 +265,8 @@ function typedBase(d, mediaType) {
     description: d.description?.trim() ? d.description : null,
     status: d.status,
     dateCompleted: d.status === 'Completed' && d.dateCompleted ? d.dateCompleted : null,
-    rating: d.status === 'Completed' && d.rating ? d.rating : null,
+    // A rating can be set at any status; only the completion date is tied to Completed.
+    rating: d.rating ? d.rating : null,
     ownershipStatus: d.ownershipStatus || null,
     topics: d.topics?.length ? d.topics : [],
     genres: d.genres?.length ? d.genres : [],
@@ -284,7 +285,7 @@ export function buildMediaPayload(d) {
   if (d.link?.trim()) payload.link = d.link;
   if (d.notes?.trim()) payload.notes = d.notes;
   if (d.status === 'Completed' && d.dateCompleted) payload.dateCompleted = d.dateCompleted;
-  if (d.status === 'Completed' && d.rating) payload.rating = d.rating;
+  if (d.rating) payload.rating = d.rating;
   if (d.ownershipStatus) payload.ownershipStatus = d.ownershipStatus;
   if (d.description?.trim()) payload.description = d.description;
   payload.thumbnail = d.thumbnail?.trim() ? d.thumbnail : null;

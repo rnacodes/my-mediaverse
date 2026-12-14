@@ -38,3 +38,23 @@ describe('CommonFields ownership status', () => {
     expect(screen.getByLabelText(/ownership status/i)).toBeInTheDocument();
   });
 });
+
+describe('CommonFields rating', () => {
+  it.each(['Uncharted', 'ActivelyExploring', 'Completed', 'Abandoned'])(
+    'shows the Rating select when the status is %s',
+    (status) => {
+      renderWithProviders(<Harness values={{ mediaType: 'Book', status }} />, { route: '/add-media' });
+      expect(screen.getByLabelText(/^rating$/i)).toBeInTheDocument();
+    },
+  );
+
+  it('shows Date Completed only when the status is Completed', () => {
+    const { unmount } = renderWithProviders(
+      <Harness values={{ mediaType: 'Book', status: 'ActivelyExploring' }} />, { route: '/add-media' });
+    expect(screen.queryByLabelText(/date completed/i)).not.toBeInTheDocument();
+    unmount();
+
+    renderWithProviders(<Harness values={{ mediaType: 'Book', status: 'Completed' }} />, { route: '/add-media' });
+    expect(screen.getByLabelText(/date completed/i)).toBeInTheDocument();
+  });
+});
