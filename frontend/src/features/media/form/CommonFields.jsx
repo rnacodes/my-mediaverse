@@ -158,25 +158,23 @@ function CommonFields({ lockMediaType = false, lockedFields = [] }) {
         />
       )}
 
-      {/* Rating (only when Completed) */}
-      {status === 'Completed' && (
-        <FormControl fullWidth margin="normal" sx={{ mb: 3, ...selectFormSx }}>
-          <InputLabel id="rating-label">Rating</InputLabel>
-          <Controller
-            name="rating"
-            control={control}
-            render={({ field }) => (
-              <Select labelId="rating-label" label="Rating" {...field}>
-                <MenuItem value="">None</MenuItem>
-                <MenuItem value="SuperLike">Super Like</MenuItem>
-                <MenuItem value="Like">Like</MenuItem>
-                <MenuItem value="Neutral">Neutral</MenuItem>
-                <MenuItem value="Dislike">Dislike</MenuItem>
-              </Select>
-            )}
-          />
-        </FormControl>
-      )}
+      {/* Rating (available at every status) */}
+      <FormControl fullWidth margin="normal" sx={{ mb: 3, ...selectFormSx }}>
+        <InputLabel id="rating-label">Rating</InputLabel>
+        <Controller
+          name="rating"
+          control={control}
+          render={({ field }) => (
+            <Select labelId="rating-label" label="Rating" {...field}>
+              <MenuItem value="">None</MenuItem>
+              <MenuItem value="SuperLike">Super Like</MenuItem>
+              <MenuItem value="Like">Like</MenuItem>
+              <MenuItem value="Neutral">Neutral</MenuItem>
+              <MenuItem value="Dislike">Dislike</MenuItem>
+            </Select>
+          )}
+        />
+      </FormControl>
 
       {/* Ownership Status — hidden for the types that do not keep one */}
       {!NO_OWNERSHIP_TYPES.includes(mediaType) && (

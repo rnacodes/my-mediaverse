@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   buildVideoPayload, buildEpisodePayload, buildSeriesPayload,
   buildMoviePayload, buildTvShowPayload, buildBookPayload, buildWebsitePayload,
-  mapMediaItemToFormValues,
+  buildMediaPayload, mapMediaItemToFormValues,
 } from './schema';
 
 describe('buildVideoPayload', () => {
@@ -263,5 +263,35 @@ describe('mapMediaItemToFormValues for a Website', () => {
       author: 'Ada',
       publication: 'Example',
     });
+  });
+});
+
+describe('rating and completion date by status', () => {
+  const statuses = ['Uncharted', 'ActivelyExploring', 'Completed', 'Abandoned'];
+
+  it.each(statuses)('keeps the rating in the typed payload when the status is %s', (status) => {
+    const payload = buildMoviePayload({ title: 'M', status, rating: 'Like' });
+    expect(payload.rating).toBe('Like');
+  });
+
+  it.each(statuses)('keeps the rating in the generic payload when the status is %s', (status) => {
+    const payload = buildMediaPayload({ title: 'M', mediaType: 'Movie', status, rating: 'SuperLike' });
+    expect(payload.rating).toBe('SuperLike');
+  });
+
+  it('sends a null rating when none is chosen', () => {
+    expect(buildMoviePayload({ title: 'M', status: 'ActivelyExploring', rating: '' }).rating).toBeNull();
+    expect(buildMediaPayload({ title: 'M', mediaType: 'Movie', status: 'ActivelyExploring', rating: '' }))
+      .not.toHaveProperty('rating');
+  });
+
+  it('still drops the completion date unless the status is Completed', () => {
+    const inProgress = { title: 'M', mediaType: 'Movie', status: 'ActivelyExploring', dateCompleted: '2026-01-02' };
+    expect(buildMoviePayload(inProgress).dateCompleted).toBeNull();
+    expect(buildMediaPayload(inProgress)).not.toHaveProperty('dateCompleted');
+
+    const completed = { ...inProgress, status: 'Completed' };
+    expect(buildMoviePayload(completed).dateCompleted).toBe('2026-01-02');
+    expect(buildMediaPayload(completed).dateCompleted).toBe('2026-01-02');
   });
 });
