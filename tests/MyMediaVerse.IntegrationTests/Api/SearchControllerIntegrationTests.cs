@@ -4,6 +4,7 @@ using System.Text.Json.Serialization;
 using AwesomeAssertions;
 using MyMediaVerse.IntegrationTests.Fixtures;
 using MyMediaVerse.IntegrationTests.Helpers;
+using MyMediaVerse.Shared.DTOs.Search;
 using MyMediaVerse.Shared.Interfaces;
 using NSubstitute;
 
@@ -162,11 +163,64 @@ namespace MyMediaVerse.IntegrationTests.Api
         [Fact]
         public async Task Reindex_ShouldReturnOk_WithValidToken()
         {
-            await _client.AuthenticateAsync();
+            var (client, typesense) = _factory.CreateClientWithSubstitute<ITypesenseService>();
+            typesense.BulkReindexMediaItemsAsync(Arg.Any<string?>())
+                .Returns(new MediaReindexResult { IndexedCount = 3, Chunks = 1 });
+            await client.AuthenticateAsync();
 
-            var response = await _client.PostAsync("/api/search/reindex", null);
+            var response = await client.PostAsync("/api/search/reindex", null);
 
             response.StatusCode.Should().Be(HttpStatusCode.OK);
+            await typesense.Received(1).BulkReindexMediaItemsAsync(null);
+            var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement;
+            body.GetProperty("indexed_count").GetInt32().Should().Be(3);
+            body.GetProperty("chunks").GetInt32().Should().Be(1);
+        }
+
+        [Fact]
+        public async Task Reindex_WithMediaType_PassesTheTypeNameOn()
+        {
+            var (client, typesense) = _factory.CreateClientWithSubstitute<ITypesenseService>();
+            typesense.BulkReindexMediaItemsAsync(Arg.Any<string?>())
+                .Returns(new MediaReindexResult { MediaType = "TVShow", IndexedCount = 2, Chunks = 1, RemovedCount = 1 });
+            await client.AuthenticateAsync();
+
+            var response = await client.PostAsync("/api/search/reindex?mediaType=tvshow", null);
+
+            response.StatusCode.Should().Be(HttpStatusCode.OK);
+            await typesense.Received(1).BulkReindexMediaItemsAsync("TVShow");
+            var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement;
+            body.GetProperty("mediaType").GetString().Should().Be("TVShow");
+            body.GetProperty("removedCount").GetInt32().Should().Be(1);
+        }
+
+        [Theory]
+        [InlineData("Spaceship")]
+        [InlineData("7")]
+        public async Task Reindex_WithUnknownMediaType_ReturnsBadRequest(string mediaType)
+        {
+            var (client, typesense) = _factory.CreateClientWithSubstitute<ITypesenseService>();
+            await client.AuthenticateAsync();
+
+            var response = await client.PostAsync($"/api/search/reindex?mediaType={mediaType}", null);
+
+            response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+            await typesense.DidNotReceive().BulkReindexMediaItemsAsync(Arg.Any<string?>());
+        }
+
+        [Fact]
+        public async Task Reindex_ReturnsServerError_WhenAChunkFailed()
+        {
+            var (client, typesense) = _factory.CreateClientWithSubstitute<ITypesenseService>();
+            typesense.BulkReindexMediaItemsAsync(Arg.Any<string?>())
+                .Returns(new MediaReindexResult { IndexedCount = 1000, FailedCount = 1000, Chunks = 2, FailedChunks = 1 });
+            await client.AuthenticateAsync();
+
+            var response = await client.PostAsync("/api/search/reindex", null);
+
+            response.StatusCode.Should().Be(HttpStatusCode.InternalServerError);
+            var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement;
+            body.GetProperty("failedCount").GetInt32().Should().Be(1000);
         }
 
         #endregion

@@ -76,6 +76,15 @@ namespace MyMediaVerse.Shared.Interfaces
         Task<int> BulkReindexAllMediaItemsAsync();
 
         /// <summary>
+        /// Bulk re-index of the media collection, sent to the search index in fixed-size chunks so
+        /// no single request grows with the library. With <paramref name="mediaType"/> set (a
+        /// media type name such as "Movie"), only that type is reindexed and only that type's
+        /// stale index entries are removed; with null, every type is covered.
+        /// </summary>
+        /// <exception cref="ArgumentException">The media type name is not a known type.</exception>
+        Task<MediaReindexResult> BulkReindexMediaItemsAsync(string? mediaType = null);
+
+        /// <summary>
         /// Re-indexes a single media item by ID.
         /// Loads the entity (and any media-type-specific fields) and upserts the Typesense document.
         /// Returns false if no media item with the given ID exists.

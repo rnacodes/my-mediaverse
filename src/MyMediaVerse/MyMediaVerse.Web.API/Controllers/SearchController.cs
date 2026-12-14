@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using MyMediaVerse.Application.Interfaces;
+using MyMediaVerse.Domain.Entities;
 using MyMediaVerse.Shared.Interfaces;
 using MyMediaVerse.Web.API.Extensions;
 
@@ -181,27 +182,55 @@ namespace MyMediaVerse.Web.API.Controllers
         }
 
         /// <summary>
-        /// Triggers a full re-index of all media items from PostgreSQL to Typesense.
-        /// POST /api/search/reindex
+        /// Triggers a full re-index of media items from PostgreSQL to Typesense, in chunks.
+        /// POST /api/search/reindex — every media type.
+        /// POST /api/search/reindex?mediaType=Movie — one media type only; stale index entries are
+        /// removed for that type alone.
         /// This is an admin operation and should be used sparingly.
         /// </summary>
         [HttpPost("reindex")]
         [Authorize] // Require authorization for admin operations
-        public async Task<IActionResult> ReindexAll()
+        public async Task<IActionResult> ReindexAll([FromQuery] string? mediaType = null)
         {
+            string? typeName = null;
+            if (!string.IsNullOrWhiteSpace(mediaType))
+            {
+                // Names only: Enum.TryParse alone would also accept any number.
+                var trimmed = mediaType.Trim();
+                if (char.IsDigit(trimmed[0]) || trimmed[0] == '-' || trimmed[0] == '+'
+                    || !Enum.TryParse<MediaType>(trimmed, ignoreCase: true, out var parsedType)
+                    || !Enum.IsDefined(parsedType))
+                {
+                    return BadRequest(new { error = $"Unknown media type '{mediaType}'." });
+                }
+                typeName = parsedType.ToString();
+            }
+
             try
             {
-                _logger.LogInformation("Starting full re-index of all media items...");
+                _logger.LogInformation("Starting re-index of media items (type: {MediaType})...", typeName ?? "all");
 
-                var count = await _typesenseService.BulkReindexAllMediaItemsAsync();
+                var result = await _typesenseService.BulkReindexMediaItemsAsync(typeName);
 
-                _logger.LogInformation("Re-index complete. Indexed {Count} media items.", count);
+                _logger.LogInformation(
+                    "Re-index complete (type: {MediaType}). Indexed {Count} media items, {Failed} failed.",
+                    typeName ?? "all", result.IndexedCount, result.FailedCount);
 
-                return Ok(new
+                var body = new
                 {
-                    message = "Re-index completed successfully.",
-                    indexed_count = count
-                });
+                    message = result.FailedChunks > 0
+                        ? $"Re-index finished with {result.FailedChunks} of {result.Chunks} chunk(s) failed."
+                        : "Re-index completed successfully.",
+                    indexed_count = result.IndexedCount,
+                    mediaType = result.MediaType,
+                    chunks = result.Chunks,
+                    failedCount = result.FailedCount,
+                    removedCount = result.RemovedCount
+                };
+
+                // A chunk that could not be sent at all is a failed run, so callers that only look
+                // at the status code (schedulers, alerts) notice it.
+                return result.FailedChunks > 0 ? StatusCode(500, body) : Ok(body);
             }
             catch (Exception ex)
             {

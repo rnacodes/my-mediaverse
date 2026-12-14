@@ -249,14 +249,22 @@ namespace MyMediaVerse.Infrastructure.Services.Search
         /// every reindex. Fail-safe: if listing the current IDs fails, the delete step is skipped
         /// entirely so a partial read can never trigger a mass delete.
         /// </summary>
-        internal async Task<int> ReconcileDeletedDocumentsAsync(string collectionName, IEnumerable<string> liveIds)
+        internal async Task<int> ReconcileDeletedDocumentsAsync(
+            string collectionName, IEnumerable<string> liveIds, string? filterBy = null)
         {
             List<IdProjection> indexed;
             try
             {
+                // With a filter, only matching index entries are listed, so only they can be removed.
+                var exportParameters = new ExportParameters { IncludeFields = "id" };
+                if (!string.IsNullOrEmpty(filterBy))
+                {
+                    exportParameters.FilterBy = filterBy;
+                }
+
                 indexed = await _typesenseClient.ExportDocuments<IdProjection>(
                     collectionName,
-                    new ExportParameters { IncludeFields = "id" });
+                    exportParameters);
             }
             catch (Exception ex)
             {
@@ -622,29 +630,49 @@ namespace MyMediaVerse.Infrastructure.Services.Search
             }
         }
 
+        /// <summary>How many documents the bulk media reindex sends per import request.</summary>
+        internal const int BulkReindexChunkSize = 1000;
+
         /// <summary>
         /// Re-indexes all media items from PostgreSQL into Typesense.
         /// Useful for initial setup or full synchronization.
         /// </summary>
         public async Task<int> BulkReindexAllMediaItemsAsync()
         {
+            var result = await BulkReindexMediaItemsAsync();
+            if (result.FailedChunks > 0)
+            {
+                throw new InvalidOperationException(
+                    $"Bulk re-index of media items failed for {result.FailedChunks} of {result.Chunks} chunk(s).");
+            }
+
+            return result.IndexedCount;
+        }
+
+        /// <summary>
+        /// Re-indexes the media collection in chunks of <see cref="BulkReindexChunkSize"/>, for one
+        /// media type or (with no type) the whole library. Each chunk is its own database read and
+        /// its own import request, so request size and duration stay flat as the library grows.
+        /// A chunk whose request fails is counted and the run carries on with the next one.
+        /// </summary>
+        public async Task<MediaReindexResult> BulkReindexMediaItemsAsync(string? mediaType = null)
+        {
+            MediaType? typeFilter = null;
+            if (!string.IsNullOrWhiteSpace(mediaType))
+            {
+                if (!TryParseMediaTypeName(mediaType, out var parsed))
+                {
+                    throw new ArgumentException($"Unknown media type '{mediaType}'.", nameof(mediaType));
+                }
+                typeFilter = parsed;
+            }
+
+            var scope = typeFilter?.ToString() ?? "all";
+            var result = new MediaReindexResult { MediaType = typeFilter?.ToString() };
+
             try
             {
-                _logger.LogInformation("Starting bulk re-index of all media items...");
-
-                // Fetch all media items with their topics and genres
-                var mediaItems = await _context.MediaItems
-                    .Include(m => m.Topics)
-                    .Include(m => m.Genres)
-                    .AsNoTracking()
-                    .ToListAsync();
-
-                var documents = new List<MediaItemDocument>();
-
-                foreach (var item in mediaItems)
-                {
-                    documents.Add(await BuildMediaItemDocumentAsync(item));
-                }
+                _logger.LogInformation("Starting bulk re-index of media items (type: {Scope})...", scope);
 
                 // Ensure the collection exists without dropping it. Upsert-in-place keeps the live
                 // index searchable throughout. Every document is sent again; Typesense itself avoids
@@ -653,45 +681,116 @@ namespace MyMediaVerse.Infrastructure.Services.Search
                 // destructive full rebuild.
                 await EnsureCollectionExistsAsync();
 
-                var successCount = 0;
-                if (documents.Count == 0)
+                // Snapshot the ids first, then load full rows chunk by chunk. Paging by id list
+                // (rather than Skip/Take) means a row inserted mid-run can't shift the pages.
+                var ids = await ScopedMediaItems(typeFilter)
+                    .OrderBy(m => m.Id)
+                    .Select(m => m.Id)
+                    .ToListAsync();
+
+                if (ids.Count == 0)
                 {
-                    _logger.LogInformation("No media items found to index.");
+                    _logger.LogInformation("No media items found to index (type: {Scope}).", scope);
                 }
-                else
+
+                foreach (var chunk in ids.Chunk(BulkReindexChunkSize))
                 {
-                    // Upsert so existing docs are updated in place; Typesense skips the re-embed
-                    // for docs whose embedding_source is unchanged.
-                    var importResults = await _typesenseClient.ImportDocuments<MediaItemDocument>(
-                        _mediaCollectionName,
-                        documents,
-                        40, // Batch size
-                        ImportType.Upsert,
-                        returnId: true // so a rejected document can be named in the log
-                    );
-                    LogImportFailures(_mediaCollectionName, importResults);
+                    result.Chunks++;
+                    try
+                    {
+                        var chunkIds = chunk.ToList();
+                        var mediaItems = await _context.MediaItems
+                            .Include(m => m.Topics)
+                            .Include(m => m.Genres)
+                            .AsNoTracking()
+                            .Where(m => chunkIds.Contains(m.Id))
+                            .ToListAsync();
 
-                    successCount = importResults.Count(r => r.Success);
-                    var failureCount = importResults.Count(r => !r.Success);
+                        var documents = new List<MediaItemDocument>(mediaItems.Count);
+                        foreach (var item in mediaItems)
+                        {
+                            documents.Add(await BuildMediaItemDocumentAsync(item));
+                        }
 
-                    _logger.LogInformation(
-                        "Bulk re-index complete. Success: {SuccessCount}, Failures: {FailureCount}",
-                        successCount,
-                        failureCount
-                    );
+                        if (documents.Count == 0)
+                        {
+                            continue;
+                        }
+
+                        // Upsert so existing docs are updated in place; Typesense skips the re-embed
+                        // for docs whose embedding_source is unchanged.
+                        var importResults = await _typesenseClient.ImportDocuments<MediaItemDocument>(
+                            _mediaCollectionName,
+                            documents,
+                            40, // Batch size
+                            ImportType.Upsert,
+                            returnId: true // so a rejected document can be named in the log
+                        );
+                        LogImportFailures(_mediaCollectionName, importResults);
+
+                        result.IndexedCount += importResults.Count(r => r.Success);
+                        result.FailedCount += importResults.Count(r => !r.Success);
+                    }
+                    catch (Exception ex)
+                    {
+                        result.FailedChunks++;
+                        result.FailedCount += chunk.Length;
+                        _logger.LogError(ex,
+                            "Bulk re-index (type: {Scope}): chunk {Chunk} of {Size} item(s) failed.",
+                            scope, result.Chunks, chunk.Length);
+                    }
+                }
+
+                _logger.LogInformation(
+                    "Bulk re-index complete (type: {Scope}). Success: {SuccessCount}, Failures: {FailureCount}, Chunks: {Chunks}",
+                    scope, result.IndexedCount, result.FailedCount, result.Chunks);
+
+                if (result.FailedChunks > 0)
+                {
+                    // Nothing is removed after a partial pass.
+                    _logger.LogWarning(
+                        "Orphan reconciliation skipped (type: {Scope}): {FailedChunks} chunk(s) failed.",
+                        scope, result.FailedChunks);
+                    return result;
                 }
 
                 // Remove any indexed documents whose source rows no longer exist in Postgres so
-                // deleted items stop appearing as ghost search hits.
-                await ReconcileDeletedDocumentsAsync(_mediaCollectionName, documents.Select(d => d.Id));
+                // deleted items stop appearing as ghost search hits. The live ids are read again
+                // here so an item created while the run was in flight is never treated as stale.
+                // A typed run only ever looks at (and removes) index entries of its own type.
+                var liveIds = await ScopedMediaItems(typeFilter).Select(m => m.Id).ToListAsync();
+                result.RemovedCount = await ReconcileDeletedDocumentsAsync(
+                    _mediaCollectionName,
+                    liveIds.Select(id => id.ToString()),
+                    typeFilter is null ? null : $"media_type:={typeFilter}");
 
-                return successCount;
+                return result;
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Error during bulk re-index of media items.");
+                _logger.LogError(ex, "Error during bulk re-index of media items (type: {Scope}).", scope);
                 throw;
             }
+        }
+
+        private IQueryable<BaseMediaItem> ScopedMediaItems(MediaType? typeFilter)
+        {
+            var query = _context.MediaItems.AsNoTracking();
+            return typeFilter is null ? query : query.Where(m => m.MediaType == typeFilter.Value);
+        }
+
+        /// <summary>
+        /// Parses a media type by name (case-insensitive). Numeric strings are rejected: Enum.TryParse
+        /// would otherwise accept any number, defined or not.
+        /// </summary>
+        internal static bool TryParseMediaTypeName(string? value, out MediaType mediaType)
+        {
+            mediaType = default;
+            var trimmed = value?.Trim();
+            return !string.IsNullOrEmpty(trimmed)
+                && !char.IsDigit(trimmed[0]) && trimmed[0] != '-' && trimmed[0] != '+'
+                && Enum.TryParse(trimmed, ignoreCase: true, out mediaType)
+                && Enum.IsDefined(mediaType);
         }
 
         /// <summary>

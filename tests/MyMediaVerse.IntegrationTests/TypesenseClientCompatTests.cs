@@ -133,6 +133,13 @@ public class TypesenseClientCompatTests : IAsyncLifetime
             collection, new ExportParameters { IncludeFields = "id" });
 
         Assert.Equal(new[] { "1", "2", "3" }, exported.Select(d => d.Id).OrderBy(id => id));
+
+        // A per-type reindex reconciles only its own type, which relies on the export honoring
+        // filter_by: entries of other types must never be listed (and so never removed).
+        var moviesOnly = await client.ExportDocuments<SmokeDoc>(
+            collection, new ExportParameters { IncludeFields = "id", FilterBy = "media_type:=Movie" });
+
+        Assert.Equal(new[] { "2" }, moviesOnly.Select(d => d.Id));
         // include_fields=id means non-id fields are omitted and stay at their defaults.
         Assert.All(exported, d => Assert.Equal(string.Empty, d.Title));
 
