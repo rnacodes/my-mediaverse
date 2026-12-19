@@ -53,7 +53,7 @@ services:
     mem_limit: 256m
 
   n8n:
-    image: n8nio/n8n:latest@sha256:37d6559a03d8d24a01317148aca3909686e76527bb5f84387ff7cf2ce04bb09d  # v2.3.6
+    image: n8nio/n8n:2.43.7@sha256:3db21366be1d3c77c1708963129c051948573019659e8873e0294be035ffc1b2  # v2.43.7 (was 2.3.6 @37d6559a)
     container_name: n8n
     restart: unless-stopped
     environment:
@@ -69,10 +69,12 @@ services:
       - EXECUTIONS_DATA_PRUNE=true
       - EXECUTIONS_DATA_MAX_AGE=168
       - N8N_ENCRYPTION_KEY=${N8N_ENCRYPTION_KEY:?set in .env}
+      # Node heap ceiling; the container limit below leaves headroom above it.
+      - NODE_OPTIONS=--max-old-space-size=768
     volumes:
       - n8n_n8n_data:/home/node/.n8n
     ports: ["5678:5678"]
-    mem_limit: 512m
+    mem_limit: 1g
 
   umami:
     image: ghcr.io/umami-software/umami:postgresql-latest@sha256:28f263fe06f79ebffa5a6a6e9bd33b7a278e9342a88e0bdac812416c9f9e4361
