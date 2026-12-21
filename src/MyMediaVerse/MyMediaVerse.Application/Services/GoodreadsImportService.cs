@@ -220,8 +220,9 @@ namespace MyMediaVerse.Application.Services
             var book = new Book
             {
                 Title = record.Title.Trim(),
-                Author = record.Author.Trim(),
+                Author = CollapseSpaces(record.Author),
                 MediaType = MediaType.Book,
+                PartOfSeries = BookSeriesParser.Parse(record.Title) != null,
                 GoodreadsBookId = record.GoodreadsBookId,
                 ISBN = NormalizeIsbn(record),
                 Status = MapShelfToStatus(record.Shelves),
@@ -266,6 +267,10 @@ namespace MyMediaVerse.Application.Services
             // Everything else: fill-only (set only when the existing value is null/empty). Format is
             // a non-nullable enum with no gap sentinel, so it is intentionally left untouched here.
             book.GoodreadsBookId ??= record.GoodreadsBookId;
+            if (!book.PartOfSeries && BookSeriesParser.Parse(record.Title) != null)
+            {
+                book.PartOfSeries = true;
+            }
             if (string.IsNullOrWhiteSpace(book.ISBN))
             {
                 book.ISBN = NormalizeIsbn(record);
@@ -354,8 +359,10 @@ namespace MyMediaVerse.Application.Services
                 return new List<string>();
             }
 
+            // Goodreads separates shelves with commas ("to-read, non-fiction"); a shelf name
+            // itself never holds a comma or a space.
             return bookshelves
-                .Split(' ', StringSplitOptions.RemoveEmptyEntries)
+                .Split(',', StringSplitOptions.RemoveEmptyEntries)
                 .Select(t => t.Trim().ToLowerInvariant())
                 .Where(t => !string.IsNullOrEmpty(t))
                 .Distinct()
@@ -387,6 +394,10 @@ namespace MyMediaVerse.Application.Services
                 .Replace("=", "").Replace("\"", "").Trim();
             return cleaned.Length == 0 ? null : cleaned;
         }
+
+        /// <summary>Goodreads exports some names with runs of spaces ("Patrick  Logan").</summary>
+        private static string CollapseSpaces(string value) =>
+            string.Join(' ', value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
 
         private static string BuildTitleAuthorKey(string title, string author) =>
             $"{title.Trim().ToLowerInvariant()}|{BookAuthors.Primary(author).ToLowerInvariant()}";
