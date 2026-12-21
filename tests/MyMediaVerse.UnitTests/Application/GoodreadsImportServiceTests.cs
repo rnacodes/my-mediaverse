@@ -115,16 +115,28 @@ namespace MyMediaVerse.UnitTests.Application
         [Fact]
         public void ParseBookshelves_ValidBookshelves_ParsesAndLowercases()
         {
-            var result = _service.ParseBookshelves("Fantasy Sci-Fi Classics");
+            var result = _service.ParseBookshelves("Fantasy, Sci-Fi, Classics");
 
             result.Should().HaveCount(3);
             result.Should().BeEquivalentTo("fantasy", "sci-fi", "classics");
         }
 
+        [Theory]
+        [InlineData("to-read, non-fiction, writing-on-writing", new[] { "to-read", "non-fiction", "writing-on-writing" })]
+        [InlineData("to-read,horror", new[] { "to-read", "horror" })]
+        [InlineData(" fiction-to-read ,  , horror, ", new[] { "fiction-to-read", "horror" })]
+        public void ParseBookshelves_SplitsOnCommas_AndLeavesNoCommaInAShelfName(string bookshelves, string[] expected)
+        {
+            var result = _service.ParseBookshelves(bookshelves);
+
+            result.Should().Equal(expected);
+            result.Should().NotContain(shelf => shelf.Contains(','));
+        }
+
         [Fact]
         public void ParseBookshelves_Duplicates_Deduplicates()
         {
-            var result = _service.ParseBookshelves("fantasy FANTASY Fantasy");
+            var result = _service.ParseBookshelves("fantasy, FANTASY, Fantasy");
 
             result.Should().HaveCount(1);
             result.Should().Contain("fantasy");
@@ -541,7 +553,7 @@ namespace MyMediaVerse.UnitTests.Application
         public async Task ImportFromCsvAsync_NewBook_SubjectShelvesBecomeTopics_StatusShelvesDoNot()
         {
             await _service.ImportFromCsvAsync(CsvStream(
-                ShelvedRow("Dune", "Frank Herbert", bookshelves: "read fantasy classics currently-reading", exclusiveShelf: "read")));
+                ShelvedRow("Dune", "Frank Herbert", bookshelves: "read, fantasy, classics, currently-reading", exclusiveShelf: "read")));
 
             var book = Context.Books.Include(b => b.Topics).Single(b => b.Title == "Dune");
             book.Topics.Select(t => t.Name).Should().BeEquivalentTo("fantasy", "classics");
@@ -603,6 +615,60 @@ namespace MyMediaVerse.UnitTests.Application
         #endregion
 
         #region CSV helpers
+
+        [Fact]
+        public async Task ImportFromCsvAsync_CommaSeparatedShelves_SkipStatusShelves_AndCreateNoCommaTopics()
+        {
+            // The real export shape: "to-read, non-fiction" with exclusive shelf "to-read"
+            await _service.ImportFromCsvAsync(CsvStream(ShelvedRow(
+                "On Writing", "Stephen King", bookshelves: "to-read, non-fiction, writing-on-writing", exclusiveShelf: "to-read")));
+
+            var book = await Context.Books.Include(b => b.Topics).SingleAsync();
+            book.Topics.Select(t => t.Name).Should().BeEquivalentTo("non-fiction", "writing-on-writing");
+            book.GoodreadsTags.Should().Equal("to-read", "non-fiction", "writing-on-writing");
+            book.Status.Should().Be(Status.Uncharted);
+        }
+
+        [Theory]
+        [InlineData("Patrick  Logan", "Patrick Logan")]
+        [InlineData("Heather    Graham", "Heather Graham")]
+        [InlineData(" Jeff      Wade ", "Jeff Wade")]
+        public async Task ImportFromCsvAsync_NewBook_CollapsesExtraSpacesInTheAuthor(string exported, string expected)
+        {
+            await _service.ImportFromCsvAsync(CsvStream(ShelvedRow("Skin", exported, bookshelves: "horror")));
+
+            (await Context.Books.SingleAsync()).Author.Should().Be(expected);
+        }
+
+        [Fact]
+        public async Task ImportFromCsvAsync_SeriesInTheTitle_MarksTheBookAsPartOfASeries_AndKeepsTheTitle()
+        {
+            await _service.ImportFromCsvAsync(CsvStream(
+                ShelvedRow("The Golem's Eye (Bartimaeus, #2)", "Jonathan Stroud", bookshelves: "fantasy") + "\n" +
+                ShelvedRow("Bibliophile: An Illustrated Miscellany", "Jane Mount", bookshelves: "books")));
+
+            var series = await Context.Books.SingleAsync(b => b.Author == "Jonathan Stroud");
+            series.PartOfSeries.Should().BeTrue();
+            series.Title.Should().Be("The Golem's Eye (Bartimaeus, #2)");
+            (await Context.Books.SingleAsync(b => b.Author == "Jane Mount")).PartOfSeries.Should().BeFalse();
+        }
+
+        [Fact]
+        public async Task ImportFromCsvAsync_ExistingBook_ReimportMarksASeries_AndLeavesStoredShelvesAndAuthorAlone()
+        {
+            var existing = TestDataFactory.CreateBook("Identity (Eyes Wide Open, #1)", "Ted  Dekker");
+            existing.GoodreadsTags = new List<string> { "to-read,", "horror" };
+            Context.Books.Add(existing);
+            await Context.SaveChangesAsync();
+
+            await _service.ImportFromCsvAsync(CsvStream(
+                ShelvedRow("Identity (Eyes Wide Open, #1)", "Ted  Dekker", bookshelves: "to-read, horror")), updateExisting: true);
+
+            var book = await Context.Books.SingleAsync();
+            book.PartOfSeries.Should().BeTrue();
+            book.GoodreadsTags.Should().Equal("to-read,", "horror");
+            book.Author.Should().Be("Ted  Dekker");
+        }
 
         // Row with control over the Bookshelves and Exclusive Shelf columns for the shelves → topics tests.
         private static string ShelvedRow(string title, string author, string bookshelves, string exclusiveShelf = "read") =>

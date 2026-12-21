@@ -51,9 +51,9 @@ namespace MyMediaVerse.IntegrationTests.Api
         {
             var csv = Csv(
                 Row(bookId: "9990001", title: "Smoke Audiobook", author: "Smoke Author", myRating: 4,
-                    binding: "Audible Audio", bookshelves: "read fantasy classics", exclusiveShelf: "read"),
+                    binding: "Audible Audio", bookshelves: "read, fantasy, classics", exclusiveShelf: "read"),
                 Row(bookId: "9990002", title: "Smoke Paperback", author: "Smoke Author", myRating: 0,
-                    binding: "Paperback", bookshelves: "to-read sci-fi", exclusiveShelf: "to-read"));
+                    binding: "Paperback", bookshelves: "to-read, sci-fi", exclusiveShelf: "to-read"));
 
             var response = await _client.PostAsync(Endpoint, CsvForm(csv));
 
@@ -132,7 +132,7 @@ namespace MyMediaVerse.IntegrationTests.Api
         public async Task Upload_Reimport_AddsNewShelfTopic_KeepsExistingTopics()
         {
             var firstCsv = Csv(Row(bookId: "9990006", title: "Hyperion", author: "Dan Simmons", bookshelves: "sci-fi"));
-            var secondCsv = Csv(Row(bookId: "9990006", title: "Hyperion", author: "Dan Simmons", bookshelves: "sci-fi space-opera"));
+            var secondCsv = Csv(Row(bookId: "9990006", title: "Hyperion", author: "Dan Simmons", bookshelves: "sci-fi, space-opera"));
 
             var first = await ReadResult(await _client.PostAsync(Endpoint, CsvForm(firstCsv)));
             await _client.PostAsync(Endpoint, CsvForm(secondCsv));
