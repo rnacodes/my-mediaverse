@@ -401,8 +401,9 @@ namespace MyMediaVerse.Application.Services
             private readonly Dictionary<long, Book> _byGoodreadsId = new();
             private readonly Dictionary<string, Book> _byIsbn = new(StringComparer.OrdinalIgnoreCase);
             private readonly Dictionary<string, Book> _byTitleAuthor = new(StringComparer.OrdinalIgnoreCase);
+            private readonly Dictionary<string, List<Book>> _bySurname = new(StringComparer.Ordinal);
 
-            /// <summary>Goodreads Book Id first, then ISBN, then title+author. Returns null when nothing matches.</summary>
+            /// <summary>Goodreads Book Id first, then ISBN, then title+author (exact, then normalized). Returns null when nothing matches.</summary>
             public Book? Find(long? goodreadsBookId, string? isbn, string title, string author)
             {
                 if (goodreadsBookId.HasValue && _byGoodreadsId.TryGetValue(goodreadsBookId.Value, out var byId))
@@ -415,8 +416,15 @@ namespace MyMediaVerse.Application.Services
                     return byIsbn;
                 }
 
-                return _byTitleAuthor.TryGetValue(BuildTitleAuthorKey(title, author), out var byTitleAuthor)
-                    ? byTitleAuthor
+                if (_byTitleAuthor.TryGetValue(BuildTitleAuthorKey(title, author), out var byTitleAuthor))
+                {
+                    return byTitleAuthor;
+                }
+
+                // Same book written differently (name order, spacing, series suffix, subtitle).
+                var surnameKey = BookTextNormalizer.SurnameKey(author);
+                return surnameKey.Length > 0 && _bySurname.TryGetValue(surnameKey, out var sameSurname)
+                    ? BookDuplicateFinder.PickNormalizedMatch(sameSurname, title, author)
                     : null;
             }
 
@@ -440,6 +448,16 @@ namespace MyMediaVerse.Application.Services
                 }
 
                 _byTitleAuthor.TryAdd(BuildTitleAuthorKey(book.Title, book.Author), book);
+
+                var surnameKey = BookTextNormalizer.SurnameKey(book.Author);
+                if (surnameKey.Length > 0)
+                {
+                    if (!_bySurname.TryGetValue(surnameKey, out var sameSurname))
+                    {
+                        _bySurname[surnameKey] = sameSurname = new List<Book>();
+                    }
+                    sameSurname.Add(book);
+                }
             }
         }
 

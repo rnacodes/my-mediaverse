@@ -293,9 +293,22 @@ namespace MyMediaVerse.UnitTests.Application
         }
 
         [Fact]
-        public async Task ResolveAsync_BooksCategory_DoesNotUseSubtitleMatching()
+        public async Task ResolveAsync_BooksCategory_MatchesAcrossASubtitle_WhenExactlyOneBookFits()
+        {
+            var stored = AddBook("The Woman Warrior: Memoirs of a Girlhood Among Ghosts", "Maxine Hong Kingston");
+            await Context.SaveChangesAsync();
+
+            var match = await HighlightLinkMatcher.ResolveAsync(
+                Context, Array.Empty<string?>(), "The Woman Warrior", "Maxine Hong Kingston", "books");
+
+            match.Book!.Id.Should().Be(stored.Id);
+        }
+
+        [Fact]
+        public async Task ResolveAsync_BooksCategory_MakesNoGuess_WhenTwoBooksShareTheShortTitle()
         {
             AddBook("The Woman Warrior: Memoirs of a Girlhood Among Ghosts", "Maxine Hong Kingston");
+            AddBook("The Woman Warrior: A Casebook", "Maxine Hong Kingston");
             await Context.SaveChangesAsync();
 
             var match = await HighlightLinkMatcher.ResolveAsync(
@@ -314,6 +327,34 @@ namespace MyMediaVerse.UnitTests.Application
         public void SurnameOf_ReturnsFirstAuthorsSurname(string? author, string? expected)
         {
             HighlightLinkMatcher.SurnameOf(author).Should().Be(expected);
+        }
+
+        [Theory]
+        [InlineData("Red City", "Marie Lu", "Red City", "Lu, Marie")]
+        [InlineData("The Exorcist's House (The Exorcist's House, #1)", "Nick  Roberts", "The Exorcist's House", "Nick Roberts")]
+        public async Task ResolveAsync_BookWrittenDifferently_LinksToTheStoredBook(
+            string storedTitle, string storedAuthor, string readwiseTitle, string readwiseAuthor)
+        {
+            var stored = AddBook(storedTitle, storedAuthor);
+            await Context.SaveChangesAsync();
+
+            var match = await HighlightLinkMatcher.ResolveAsync(
+                Context, Array.Empty<string?>(), readwiseTitle, readwiseAuthor, "books", readwiseBookId: 77);
+
+            match.Book.Should().NotBeNull();
+            match.Book!.Id.Should().Be(stored.Id);
+        }
+
+        [Fact]
+        public async Task ResolveAsync_ArticleHighlights_NeverUseTheNormalizedBookMatch()
+        {
+            AddBook("Red City", "Marie Lu");
+            await Context.SaveChangesAsync();
+
+            var match = await HighlightLinkMatcher.ResolveAsync(
+                Context, Array.Empty<string?>(), "Red City", "Lu, Marie", "articles");
+
+            match.HasMatch.Should().BeFalse();
         }
     }
 }
