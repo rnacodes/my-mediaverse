@@ -194,6 +194,7 @@ namespace MyMediaVerse.IntegrationTests.Api
                 ["Podcast.GetPodcastSeries"] = Unclassified,
                 ["Podcast.GetSubscribedPodcastSeries"] = Unclassified,
                 ["Podcast.ImportEpisodeFromFeed"] = Authorized,
+                ["Podcast.ImportEpisodesFromFeed"] = Authorized,
                 ["Podcast.ImportPodcastsFromOpml"] = Authorized,
                 ["Podcast.ImportPodcastsFromDataset"] = Authorized,
                 ["Podcast.ImportSeriesFromFeed"] = Authorized,
