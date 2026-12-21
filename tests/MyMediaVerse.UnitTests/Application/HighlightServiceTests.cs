@@ -652,6 +652,190 @@ namespace MyMediaVerse.UnitTests.Application
                 highlights = highlights.ToList()
             };
 
+        private static ReadwiseExportBookDto ClippingsSource(
+            int userBookId, string title, string? author, params ReadwiseExportHighlightDto[] highlights)
+        {
+            var source = BookSource(userBookId, title, author, highlights);
+            source.source = "clippings";
+            return source;
+        }
+
+        private Article AddArticle(string title, string? author = null)
+        {
+            var article = TestDataFactory.CreateArticle(title);
+            article.Author = author;
+            Context.Articles.Add(article);
+            return article;
+        }
+
+        private async Task<HighlightSyncResultDto> SyncSinglePageAsync(params ReadwiseExportBookDto[] sources)
+        {
+            _service.ExportPageDelayMs = 0;
+            _mockReadwiseClient.GetExportAsync(Arg.Any<string?>(), Arg.Any<string?>()).Returns(SinglePage(sources));
+            return await _service.SyncHighlightsFromReadwiseAsync();
+        }
+
+        [Fact]
+        public async Task SyncHighlights_Clippings_FollowsItsEarlierHighlightsToARenamedArticle()
+        {
+            // Arrange — the article was renamed by hand, so its title no longer matches the clippings title
+            var article = AddArticle("Apollo 11 Flight Journal");
+            Context.Highlights.Add(new Highlight
+            {
+                Id = Guid.NewGuid(), ReadwiseId = 500, Text = "Earlier", ReadwiseBookId = 31, ArticleId = article.Id
+            });
+            await Context.SaveChangesAsync();
+
+            // Act
+            var result = await SyncSinglePageAsync(ClippingsSource(31, "Apollo_Flight_Journal__nasa.gov", "nasa.gov",
+                new ReadwiseExportHighlightDto { id = 501, text = "New one" }));
+
+            // Assert
+            result.StubBooksCreatedCount.Should().Be(0);
+            result.StubBooksForReview.Should().BeEmpty();
+            (await Context.Books.CountAsync()).Should().Be(0);
+            (await Context.Highlights.SingleAsync(h => h.ReadwiseId == 501)).ArticleId.Should().Be(article.Id);
+        }
+
+        [Fact]
+        public async Task SyncHighlights_Clippings_FollowsItsEarlierHighlightsToABook_EvenWhenAStubHoldsTheReadwiseId()
+        {
+            // Arrange — highlights were moved by hand from the stub to the real book
+            var stub = new Book { Id = Guid.NewGuid(), Title = "Red City", Author = "Lu, Marie", ReadwiseBookId = 32 };
+            var real = new Book { Id = Guid.NewGuid(), Title = "Red City: A Novel of the New Alchemists", Author = "M. Lu" };
+            Context.Books.AddRange(stub, real);
+            Context.Highlights.Add(new Highlight
+            {
+                Id = Guid.NewGuid(), ReadwiseId = 510, Text = "Earlier", ReadwiseBookId = 32, BookId = real.Id
+            });
+            await Context.SaveChangesAsync();
+
+            // Act
+            var result = await SyncSinglePageAsync(ClippingsSource(32, "Red City", "Lu, Marie",
+                new ReadwiseExportHighlightDto { id = 511, text = "New one" }));
+
+            // Assert
+            result.StubBooksCreatedCount.Should().Be(0);
+            (await Context.Highlights.SingleAsync(h => h.ReadwiseId == 511)).BookId.Should().Be(real.Id);
+        }
+
+        [Fact]
+        public async Task SyncHighlights_Clippings_LinksToTheOneArticleWithTheSameTitle_AndCreatesNoStub()
+        {
+            // Arrange — Kindle rewrites the title with underscores and drops punctuation
+            var article = AddArticle("How to annotate literally everything | beepb00p", "beepb00p");
+            AddArticle("Something else entirely");
+            await Context.SaveChangesAsync();
+
+            // Act
+            var result = await SyncSinglePageAsync(ClippingsSource(33, "How_to_annotate_literally_everything__beepb00p", "beepb00p.xyz",
+                new ReadwiseExportHighlightDto { id = 520, text = "Annotate" }));
+
+            // Assert
+            result.StubBooksCreatedCount.Should().Be(0);
+            result.StubBooksForReview.Should().BeEmpty();
+            result.LinkedCount.Should().Be(1);
+            (await Context.Books.CountAsync()).Should().Be(0);
+            (await Context.Highlights.SingleAsync()).ArticleId.Should().Be(article.Id);
+        }
+
+        [Fact]
+        public async Task SyncHighlights_Clippings_TwoArticlesShareTheTitle_TheAuthorDecides()
+        {
+            // Arrange
+            AddArticle("Promnesia: a journey in fixing browser history", "Someone Else");
+            var byAuthor = AddArticle("Promnesia: a journey in fixing browser history", "Dmitrii Gerasimov");
+            await Context.SaveChangesAsync();
+
+            // Act
+            var result = await SyncSinglePageAsync(ClippingsSource(34, "Promnesia a journey in fixing browser history", "Gerasimov, Dmitrii",
+                new ReadwiseExportHighlightDto { id = 530, text = "History" }));
+
+            // Assert
+            result.StubBooksCreatedCount.Should().Be(0);
+            (await Context.Highlights.SingleAsync()).ArticleId.Should().Be(byAuthor.Id);
+        }
+
+        [Fact]
+        public async Task SyncHighlights_Clippings_TwoArticlesShareTheTitle_NoAuthorMatch_MakesNoGuess()
+        {
+            // Arrange
+            AddArticle("Promnesia: a journey in fixing browser history", "Someone Else");
+            AddArticle("Promnesia: a journey in fixing browser history", "Another Person");
+            await Context.SaveChangesAsync();
+
+            // Act
+            var result = await SyncSinglePageAsync(ClippingsSource(35, "Promnesia a journey in fixing browser history", "beepb00p.xyz",
+                new ReadwiseExportHighlightDto { id = 540, text = "History" }));
+
+            // Assert — falls through to a stub that is reported for review
+            result.StubBooksCreatedCount.Should().Be(1);
+            result.StubBooksForReview.Should().ContainSingle();
+            (await Context.Highlights.SingleAsync()).ArticleId.Should().BeNull();
+        }
+
+        [Fact]
+        public async Task SyncHighlights_Clippings_ShortTitle_NeverMatchesAnArticle()
+        {
+            // Arrange — the real junk row: title "The", author "Complete"
+            AddArticle("The");
+            await Context.SaveChangesAsync();
+
+            // Act
+            var result = await SyncSinglePageAsync(ClippingsSource(36, "The", "Complete",
+                new ReadwiseExportHighlightDto { id = 550, text = "Skills" }));
+
+            // Assert
+            var stub = await Context.Books.SingleAsync();
+            result.StubBooksCreatedCount.Should().Be(1);
+            result.StubBooksForReviewCount.Should().Be(1);
+            var review = result.StubBooksForReview.Single();
+            review.Id.Should().Be(stub.Id);
+            review.Title.Should().Be("The");
+            review.Author.Should().Be("Complete");
+            review.ReadwiseBookId.Should().Be(36);
+            (await Context.Highlights.SingleAsync()).BookId.Should().Be(stub.Id);
+        }
+
+        [Fact]
+        public async Task SyncHighlights_Clippings_MatchesAStoredBook_BeforeLookingAtArticles()
+        {
+            // Arrange — a real book and an article share the title
+            var book = new Book { Id = Guid.NewGuid(), Title = "The Society of Unknowable Objects", Author = "Gareth Brown" };
+            Context.Books.Add(book);
+            AddArticle("The Society of Unknowable Objects");
+            await Context.SaveChangesAsync();
+
+            // Act
+            var result = await SyncSinglePageAsync(ClippingsSource(37, "The Society of Unknowable Objects", "Brown, Gareth",
+                new ReadwiseExportHighlightDto { id = 560, text = "Objects" }));
+
+            // Assert
+            result.StubBooksCreatedCount.Should().Be(0);
+            (await Context.Highlights.SingleAsync()).BookId.Should().Be(book.Id);
+            (await Context.Books.SingleAsync()).ReadwiseBookId.Should().Be(37);
+        }
+
+        [Fact]
+        public async Task SyncHighlights_NonClippingsBookSource_NeverMatchesAnArticleByTitle_AndIsNotReportedForReview()
+        {
+            // Arrange
+            AddArticle("How to annotate literally everything");
+            await Context.SaveChangesAsync();
+
+            var source = BookSource(38, "How to annotate literally everything", "beepb00p",
+                new ReadwiseExportHighlightDto { id = 570, text = "Annotate" });
+            source.source = "kindle";
+
+            // Act
+            var result = await SyncSinglePageAsync(source);
+
+            // Assert
+            result.StubBooksCreatedCount.Should().Be(1);
+            result.StubBooksForReview.Should().BeEmpty();
+            (await Context.Highlights.SingleAsync()).ArticleId.Should().BeNull();
+        }
+
         [Fact]
         public async Task SyncHighlights_LinksBookByReadwiseBookId_BeforeTitleAndAuthor()
         {

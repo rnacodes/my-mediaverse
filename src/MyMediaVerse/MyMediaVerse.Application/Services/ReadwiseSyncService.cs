@@ -153,6 +153,7 @@ namespace MyMediaVerse.Application.Services
             result.HighlightsDeleted = highlightResult.DeletedCount;
             result.BooksCreated = highlightResult.StubBooksCreatedCount;
             result.StubArticlesCreated = highlightResult.StubArticlesCreatedCount;
+            result.BooksForReview = highlightResult.StubBooksForReview;
             result.HighlightsMorePending = highlightResult.MorePending;
             result.HighlightsResumed = resume != null;
 
