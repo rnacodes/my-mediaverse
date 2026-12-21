@@ -653,7 +653,9 @@ namespace MyMediaVerse.Application.Services
         /// <summary>
         /// Resolves an export envelope to its local source: URL(s) first, then title
         /// for articles, then Readwise book id, then title+author for books (and for
-        /// supplementals, which Readwise adds for books in the library). A book-category
+        /// supplementals, which Readwise adds for books in the library). A "My Clippings"
+        /// source is resolved through its own earlier highlights first, and through an
+        /// article title match before any stub. A book-category
         /// source with no match gets a stub Book, and an article from a stub-able source
         /// (see <see cref="IsStubArticleSource"/>) gets a stub Article. A highlighted item
         /// counts as read, hence Completed; later syncs or enrichment fill in the rest.
@@ -664,14 +666,25 @@ namespace MyMediaVerse.Application.Services
             Dictionary<int, BaseMediaItem> stubsThisRun)
         {
             var category = bookDto.category?.ToLowerInvariant();
+            var isClippings = string.Equals(
+                bookDto.source, HighlightLinkMatcher.ClippingsSource, StringComparison.OrdinalIgnoreCase);
 
-            var match = await HighlightLinkMatcher.ResolveAsync(
-                _context,
-                new[] { bookDto.source_url, bookDto.unique_url },
-                bookDto.title,
-                bookDto.author,
-                bookDto.category,
-                bookDto.user_book_id);
+            // A "My Clippings" source first follows its own earlier highlights, so an item
+            // they were moved to by hand (or renamed since) is not replaced by a new stub.
+            var match = isClippings
+                ? await HighlightLinkMatcher.FindItemHoldingSourceHighlightsAsync(_context, bookDto.user_book_id)
+                : new HighlightLinkMatcher.Match();
+
+            if (!match.HasMatch)
+            {
+                match = await HighlightLinkMatcher.ResolveAsync(
+                    _context,
+                    new[] { bookDto.source_url, bookDto.unique_url },
+                    bookDto.title,
+                    bookDto.author,
+                    bookDto.category,
+                    bookDto.user_book_id);
+            }
 
             if (match.Book != null)
             {
@@ -731,6 +744,20 @@ namespace MyMediaVerse.Application.Services
                 return match;
             }
 
+            // "My Clippings" uploads arrive as books even when the item is an article
+            // already in the library, so the articles are checked before a stub is made.
+            if (isClippings)
+            {
+                var article = await HighlightLinkMatcher.FindArticleByTitleKeyAsync(
+                    _context, bookDto.title, bookDto.author);
+                if (article != null)
+                {
+                    _logger.LogInformation("Linked My Clippings source {ReadwiseBookId} ({Title}) to article {ArticleId} by title",
+                        bookDto.user_book_id, bookDto.title, article.Id);
+                    return new HighlightLinkMatcher.Match { Article = article };
+                }
+            }
+
             var asin = bookDto.asin?.Trim();
             var stub = new Book
             {
@@ -750,6 +777,17 @@ namespace MyMediaVerse.Application.Services
             _context.Add(stub);
             stubsThisRun[bookDto.user_book_id] = stub;
             result.StubBooksCreatedCount++;
+
+            if (isClippings)
+            {
+                result.StubBooksForReview.Add(new StubBookForReviewDto
+                {
+                    Id = stub.Id,
+                    Title = stub.Title,
+                    Author = stub.Author,
+                    ReadwiseBookId = bookDto.user_book_id
+                });
+            }
 
             _logger.LogInformation("Created stub book {BookId} for Readwise source {ReadwiseBookId} ({Title} by {Author})",
                 stub.Id, bookDto.user_book_id, stub.Title, stub.Author);

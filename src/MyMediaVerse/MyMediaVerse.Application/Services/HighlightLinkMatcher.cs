@@ -104,6 +104,92 @@ namespace MyMediaVerse.Application.Services
 
         public const string SupplementalsCategory = "supplementals";
 
+        /// <summary>Readwise's source name for a Kindle "My Clippings.txt" upload.</summary>
+        public const string ClippingsSource = "clippings";
+
+        internal const int TitleKeyLength = 40;
+        internal const int MinTitleKeyLength = 8;
+
+        /// <summary>
+        /// The item that already holds highlights from this Readwise source, if any. An item a
+        /// person moved the highlights to, or renamed since, keeps receiving that source's new
+        /// highlights. When highlights sit on more than one item, the one holding the most wins.
+        /// </summary>
+        public static async Task<Match> FindItemHoldingSourceHighlightsAsync(
+            IApplicationDbContext context, int readwiseBookId)
+        {
+            var links = await context.Highlights
+                .Where(h => h.ReadwiseBookId == readwiseBookId && (h.ArticleId != null || h.BookId != null))
+                .Select(h => new { h.ArticleId, h.BookId })
+                .ToListAsync();
+
+            var top = links
+                .GroupBy(l => l)
+                .OrderByDescending(g => g.Count())
+                .ThenBy(g => g.Key.ArticleId == null)
+                .Select(g => g.Key)
+                .FirstOrDefault();
+
+            if (top?.ArticleId != null)
+            {
+                var article = await context.Articles.FirstOrDefaultAsync(a => a.Id == top.ArticleId);
+                if (article != null) return new Match { Article = article };
+            }
+
+            if (top?.BookId != null)
+            {
+                var book = await context.Books.FirstOrDefaultAsync(b => b.Id == top.BookId);
+                if (book != null) return new Match { Book = book };
+            }
+
+            return new Match();
+        }
+
+        /// <summary>
+        /// Finds the one article whose title is the same once only letters and digits are
+        /// compared (first <see cref="TitleKeyLength"/> characters), for sources that arrive
+        /// without a URL and with a reformatted title, such as "My Clippings" uploads. Titles
+        /// shorter than <see cref="MinTitleKeyLength"/> characters are never matched. When
+        /// several articles share the title, the author decides; with no single author match
+        /// no guess is made.
+        /// </summary>
+        public static async Task<Article?> FindArticleByTitleKeyAsync(
+            IApplicationDbContext context, string? title, string? author)
+        {
+            var key = TitleKey(title);
+            if (key.Length < MinTitleKeyLength)
+            {
+                return null;
+            }
+
+            var articles = await context.Articles
+                .Select(a => new { a.Id, a.Title, a.Author })
+                .ToListAsync();
+
+            var sameTitle = articles.Where(a => TitleKey(a.Title) == key).ToList();
+            if (sameTitle.Count > 1)
+            {
+                var authorKey = BookTextNormalizer.AuthorKey(author);
+                sameTitle = authorKey.Length == 0
+                    ? sameTitle.Take(0).ToList()
+                    : sameTitle.Where(a => BookTextNormalizer.AuthorKey(a.Author) == authorKey).ToList();
+            }
+
+            if (sameTitle.Count != 1)
+            {
+                return null;
+            }
+
+            var id = sameTitle[0].Id;
+            return await context.Articles.FirstOrDefaultAsync(a => a.Id == id);
+        }
+
+        private static string TitleKey(string? title)
+        {
+            var key = BookTextNormalizer.LettersAndDigits(title);
+            return key.Length <= TitleKeyLength ? key : key[..TitleKeyLength];
+        }
+
         /// <summary>
         /// Readwise gives supplementals a short title ("The Woman Warrior") while the library
         /// copy often carries a subtitle or series ("The Woman Warrior: Memoirs of ...",

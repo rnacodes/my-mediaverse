@@ -13,6 +13,11 @@ namespace MyMediaVerse.DTOs
         public int DeletedCount { get; set; }  // Highlights removed because Readwise reported them deleted/discarded
         public int StubBooksCreatedCount { get; set; }  // Books created so book-category highlights have a local source
         public int StubArticlesCreatedCount { get; set; }  // Articles created for Instapaper/Medium/newsletter highlights with no local source
+
+        // Stub books created from a Kindle "My Clippings" upload that matched no book or article.
+        // These are often articles or personal documents, so each one should be looked at.
+        public List<StubBookForReviewDto> StubBooksForReview { get; set; } = new();
+        public int StubBooksForReviewCount => StubBooksForReview.Count;
         public string? ErrorMessage { get; set; }
         public string? WarningMessage { get; set; }  // Non-fatal issues, e.g. stopped at the time budget with pages left
 
@@ -29,5 +34,13 @@ namespace MyMediaVerse.DTOs
             ? CompletedAt.Value - StartedAt
             : null;
     }
-}
 
+    /// <summary>A stub book the sync created that a person should review.</summary>
+    public class StubBookForReviewDto
+    {
+        public Guid Id { get; set; }
+        public string Title { get; set; } = string.Empty;
+        public string Author { get; set; } = string.Empty;
+        public int ReadwiseBookId { get; set; }
+    }
+}

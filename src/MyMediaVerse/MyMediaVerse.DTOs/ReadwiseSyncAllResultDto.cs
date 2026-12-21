@@ -26,6 +26,8 @@ namespace MyMediaVerse.DTOs
         public int HighlightsDeleted { get; set; }  // Removed because Readwise reported them deleted/discarded
         public int BooksCreated { get; set; }  // Stub books created for book-category highlights with no local source
         public int StubArticlesCreated { get; set; }  // Stub articles created for article highlights with no local source
+        public List<StubBookForReviewDto> BooksForReview { get; set; } = new();  // Stub books from Kindle "My Clippings" uploads that matched nothing; review each
+        public int BooksForReviewCount => BooksForReview.Count;
         // True when the highlights step stopped at its time budget; call again until this is false.
         public bool HighlightsMorePending { get; set; }
         // True when the highlights step continued a run an earlier call had started.

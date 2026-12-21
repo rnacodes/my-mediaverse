@@ -118,7 +118,7 @@ namespace MyMediaVerse.Application.Utilities
         }
 
         /// <summary>Lowercase letters and digits only, with accents folded ("Brontë" → "bronte").</summary>
-        private static string LettersAndDigits(string? value)
+        public static string LettersAndDigits(string? value)
         {
             if (string.IsNullOrEmpty(value)) return string.Empty;
 
