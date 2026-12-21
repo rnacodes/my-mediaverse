@@ -10,7 +10,8 @@ namespace MyMediaVerse.Application.Services
     /// Order: source URL(s) — anchored equality against every stored form of the
     /// normalized comparison key (scheme/www/trailing-slash variants) — then title
     /// for article highlights, then the Readwise book id, then title+author for
-    /// book highlights. All comparisons are case-insensitive. Returns at most one
+    /// book highlights (exact first, then the normalized comparison every book-creating
+    /// path uses). All comparisons are case-insensitive. Returns at most one
     /// match (article wins over book, mirroring the two FK columns).
     /// </summary>
     public static class HighlightLinkMatcher
@@ -72,6 +73,17 @@ namespace MyMediaVerse.Application.Services
                     .FirstOrDefaultAsync(b =>
                         b.Title.ToLower() == loweredTitle &&
                         b.Author != null && b.Author.ToLower() == loweredAuthor);
+                if (book != null)
+                {
+                    return new Match { Book = book };
+                }
+            }
+
+            // The same book written differently ("Lu, Marie" / "Marie Lu", a series suffix,
+            // a subtitle on one side) still links to the stored copy instead of a new stub.
+            if (normalizedCategory == "books")
+            {
+                var book = await BookDuplicateFinder.FindByNormalizedTitleAuthorAsync(context.Books, title, author);
                 if (book != null)
                 {
                     return new Match { Book = book };

@@ -24,8 +24,9 @@ namespace MyMediaVerse.Application.Utilities
     /// The single lookup every book-creating path uses to decide whether an
     /// incoming book already exists. Probes in identity-strength order:
     /// external ids (Readwise, Goodreads, Google Books, Open Library) first,
-    /// then normalized ISBN (both 13 and legacy 10 forms), then ASIN, and only
-    /// as a last resort case-insensitive title+author equality.
+    /// then normalized ISBN (both 13 and legacy 10 forms), then ASIN, then
+    /// case-insensitive title+author equality, and only as a last resort the
+    /// normalized title + surname comparison (see <see cref="PickNormalizedMatch"/>).
     /// </summary>
     public static class BookDuplicateFinder
     {
@@ -90,7 +91,66 @@ namespace MyMediaVerse.Application.Utilities
                 if (match != null) return match;
             }
 
-            return null;
+            return await FindByNormalizedTitleAuthorAsync(books, identity.Title, identity.Author);
+        }
+
+        /// <summary>
+        /// Last-resort lookup for a book whose title or author is written differently from
+        /// the stored row. The database narrows to books whose author contains the surname;
+        /// the comparison itself runs in memory through <see cref="PickNormalizedMatch"/>.
+        /// </summary>
+        public static async Task<Book?> FindByNormalizedTitleAuthorAsync(
+            IQueryable<Book> books, string? title, string? author)
+        {
+            var surname = BookTextNormalizer.SurnameForSearch(author);
+            if (surname == null || BookTextNormalizer.TitleKey(title).Length == 0)
+            {
+                return null;
+            }
+
+            var candidates = await books
+                .Where(b => b.Author != null && b.Author.ToLower().Contains(surname))
+                .ToListAsync();
+
+            return PickNormalizedMatch(candidates, title, author);
+        }
+
+        /// <summary>
+        /// Picks the candidate that is the same book once spacing, punctuation, name order
+        /// and a trailing series suffix are ignored: same title key and same first-author
+        /// surname. When no title matches in full, a title that differs only by a subtitle
+        /// ("Deep Work" / "Deep Work: Rules for Focused Success") is accepted, but only when
+        /// exactly one candidate fits, so two books that start the same are never guessed at.
+        /// </summary>
+        public static Book? PickNormalizedMatch(IEnumerable<Book> candidates, string? title, string? author)
+        {
+            var titleKey = BookTextNormalizer.TitleKey(title);
+            var surnameKey = BookTextNormalizer.SurnameKey(author);
+            if (titleKey.Length == 0 || surnameKey.Length == 0)
+            {
+                return null;
+            }
+
+            var sameAuthor = candidates
+                .Where(b => BookTextNormalizer.SurnameKey(b.Author) == surnameKey)
+                .OrderBy(b => b.DateAdded)
+                .ThenBy(b => b.Id)
+                .ToList();
+
+            var full = sameAuthor.FirstOrDefault(b => BookTextNormalizer.TitleKey(b.Title) == titleKey);
+            if (full != null)
+            {
+                return full;
+            }
+
+            // One side has a subtitle and the other is exactly the part before it.
+            var shortKey = BookTextNormalizer.ShortTitleKey(title);
+            var bySubtitle = sameAuthor
+                .Where(b => BookTextNormalizer.ShortTitleKey(b.Title) == titleKey
+                    || BookTextNormalizer.TitleKey(b.Title) == shortKey)
+                .ToList();
+
+            return bySubtitle.Count == 1 ? bySubtitle[0] : null;
         }
 
         /// <summary>

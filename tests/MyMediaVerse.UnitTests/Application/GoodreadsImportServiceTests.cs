@@ -192,6 +192,25 @@ namespace MyMediaVerse.UnitTests.Application
         }
 
         [Fact]
+        public async Task ImportFromCsvAsync_ExistingBookWrittenDifferently_IsNotCreatedAgain()
+        {
+            // A Readwise stub ("Last, First", no series suffix) already holds this book.
+            Context.Books.Add(TestDataFactory.CreateBook("Identity", "Dekker, Ted"));
+            await Context.SaveChangesAsync();
+
+            var csvContent = "Title,Author,ISBN,ISBN13,My Rating,Average Rating,Publisher,Year Published,Original Publication Year,Date Read,Date Added,Bookshelves,Exclusive Shelf,My Review,Binding\n" +
+                             "\"Identity (Eyes Wide Open, #1)\",\"Ted  Dekker\",\"\",\"\",5,3.93,\"Outlaw\",2012,2012,,,,\"read\",,\"Kindle Edition\"";
+
+            using var stream = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(csvContent));
+
+            var result = await _service.ImportFromCsvAsync(stream, updateExisting: true);
+
+            result.CreatedCount.Should().Be(0);
+            result.UpdatedCount.Should().Be(1);
+            Context.Books.Should().HaveCount(1);
+        }
+
+        [Fact]
         public async Task ImportFromCsvAsync_ExistingBook_UpdatesWhenEnabled()
         {
             var existingBook = TestDataFactory.CreateBook("The Great Gatsby", "F. Scott Fitzgerald");

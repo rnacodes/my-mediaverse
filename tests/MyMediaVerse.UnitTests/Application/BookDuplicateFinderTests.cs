@@ -155,5 +155,111 @@ namespace MyMediaVerse.UnitTests.Application
             changed.Should().BeFalse();
             book.ReadwiseBookId.Should().Be(1);
         }
+
+        [Theory]
+        [InlineData("Red City", "Lu, Marie", "Red City", "Marie Lu")]                       // Kindle name order
+        [InlineData("Skin", "Patrick  Logan", "Skin", "Patrick Logan")]                     // Goodreads double space
+        [InlineData("Naked in Death (In Death, #1)", "J.D. Robb", "Naked in Death", "J. D. Robb")]
+        [InlineData("Good Omens", "Neil Gaiman, Terry Pratchett", "Good Omens", "Neil Gaiman & Terry Pratchett")]
+        public async Task FindExistingAsync_MatchesTheSameBookWrittenDifferently(
+            string storedTitle, string storedAuthor, string incomingTitle, string incomingAuthor)
+        {
+            var stored = AddBook(storedTitle, storedAuthor);
+            AddBook(storedTitle, "Someone Else");
+            AddBook("Another Title", storedAuthor);
+            await Context.SaveChangesAsync();
+
+            var match = await BookDuplicateFinder.FindExistingAsync(Context.Books, new BookIdentity
+            {
+                Title = incomingTitle,
+                Author = incomingAuthor
+            });
+
+            match.Should().NotBeNull();
+            match!.Id.Should().Be(stored.Id);
+        }
+
+        [Fact]
+        public async Task FindExistingAsync_ExactTitleAndAuthor_WinsOverANormalizedMatch()
+        {
+            var older = AddBook("Naked in Death (In Death, #1)", "J.D. Robb");
+            older.DateAdded = DateTime.UtcNow.AddYears(-1);
+            var exact = AddBook("Naked in Death", "J. D. Robb");
+            await Context.SaveChangesAsync();
+
+            var match = await BookDuplicateFinder.FindExistingAsync(Context.Books, new BookIdentity
+            {
+                Title = "Naked in Death",
+                Author = "J. D. Robb"
+            });
+
+            match!.Id.Should().Be(exact.Id);
+        }
+
+        [Theory]
+        [InlineData("Deep Work: Rules for Focused Success in a Distracted World", "Deep Work")]
+        [InlineData("Deep Work", "Deep Work: Rules for Focused Success in a Distracted World")]
+        public async Task FindExistingAsync_MatchesAcrossASubtitle_WhenExactlyOneBookFits(
+            string storedTitle, string incomingTitle)
+        {
+            var stored = AddBook(storedTitle, "Cal Newport");
+            AddBook("Digital Minimalism", "Cal Newport");
+            await Context.SaveChangesAsync();
+
+            var match = await BookDuplicateFinder.FindExistingAsync(Context.Books, new BookIdentity
+            {
+                Title = incomingTitle,
+                Author = "Newport, Cal"
+            });
+
+            match!.Id.Should().Be(stored.Id);
+        }
+
+        [Fact]
+        public async Task FindExistingAsync_MakesNoGuess_WhenTwoBooksShareTheShortTitle()
+        {
+            AddBook("Dune: The Graphic Novel", "Frank Herbert");
+            AddBook("Dune: The Illustrated Edition", "Frank Herbert");
+            await Context.SaveChangesAsync();
+
+            (await BookDuplicateFinder.FindExistingAsync(Context.Books, new BookIdentity
+            {
+                Title = "Dune",
+                Author = "Frank Herbert"
+            })).Should().BeNull();
+        }
+
+        [Fact]
+        public async Task FindExistingAsync_DoesNotMatch_TwoDifferentSubtitles_OrADifferentSurname()
+        {
+            AddBook("Dune: The Graphic Novel", "Frank Herbert");
+            AddBook("Deep Work", "Cal Newport");
+            await Context.SaveChangesAsync();
+
+            (await BookDuplicateFinder.FindExistingAsync(Context.Books, new BookIdentity
+            {
+                Title = "Dune: The Illustrated Edition",
+                Author = "Frank Herbert"
+            })).Should().BeNull();
+
+            (await BookDuplicateFinder.FindExistingAsync(Context.Books, new BookIdentity
+            {
+                Title = "Deep Work",
+                Author = "Cal Newton"
+            })).Should().BeNull();
+        }
+
+        [Fact]
+        public async Task FindExistingAsync_NeverMatchesOnTitleAlone_ForAnUnknownAuthor()
+        {
+            AddBook("Skin (Skin, #1)", "Unknown Author");
+            await Context.SaveChangesAsync();
+
+            (await BookDuplicateFinder.FindExistingAsync(Context.Books, new BookIdentity
+            {
+                Title = "Skin",
+                Author = "Unknown Author"
+            })).Should().BeNull();
+        }
     }
 }
