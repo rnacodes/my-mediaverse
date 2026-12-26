@@ -1,7 +1,7 @@
 # deploy/mmv-stack/docker-compose.yml — unified droplet stack (source of truth)
 # Lives on the droplet at /opt/mmv-stack/docker-compose.yml.
 # Caddy runs natively (systemd) and reverse-proxies these via localhost host-ports.
-# Secrets live in ./.env (gitignored — see .env.example). Images pinned to digest.
+# Secrets live in ./.env (gitignored — see .env.example). Images pinned to a version tag AND its digest.
 # Typesense is intentionally NOT here — it has its own stack at deploy/typesense/
 #   (pinned 30.2, mem_limit, healthcheck) deployed to /home/rasante/typesense-stack.
 name: mmv
@@ -29,7 +29,7 @@ services:
       retries: 5
 
   pgadmin:
-    image: dpage/pgadmin4:latest@sha256:d243a4bcc02d2ee6b447c601692813531d2d0fbca18b583d9f7f9658da835d81
+    image: dpage/pgadmin4:9.20.0@sha256:be5b963a2c81bef2aef121e88d0258842b9594f096d83eb95ab6b11f071e1077
     container_name: pgadmin
     restart: unless-stopped
     environment:
@@ -43,7 +43,7 @@ services:
     depends_on: [postgres]
 
   portainer:
-    image: portainer/portainer-ce:latest@sha256:3267f1869e0fa87b843c55f7fd848f9e3001367d053505f4cb8c664e4a997996
+    image: portainer/portainer-ce:2.45.6@sha256:5f54937b7cd8db38d917f529153ad77bdd79752fc6beef9b34b45c6ef305ab9f
     container_name: portainer
     restart: unless-stopped
     volumes:
@@ -53,7 +53,7 @@ services:
     mem_limit: 256m
 
   n8n:
-    image: n8nio/n8n:2.43.7@sha256:3db21366be1d3c77c1708963129c051948573019659e8873e0294be035ffc1b2  # v2.43.7 (was 2.3.6 @37d6559a)
+    image: n8nio/n8n:2.50.20@sha256:3c9a1d50887db9e6b4ba90cc68528c92ec0bf13527be0ad9ef3220434e456899  # v2.50.20, newest 2.x (was 2.43.7 @3db21366); 3.x is a major upgrade, done separately
     container_name: n8n
     restart: unless-stopped
     environment:
@@ -77,7 +77,7 @@ services:
     mem_limit: 1g
 
   umami:
-    image: ghcr.io/umami-software/umami:postgresql-latest@sha256:28f263fe06f79ebffa5a6a6e9bd33b7a278e9342a88e0bdac812416c9f9e4361
+    image: ghcr.io/umami-software/umami:3.5.1@sha256:3a7d6bc4a873db874c0674fd38cddb2507d416dc7beccacd19e2d196d02222a0
     container_name: umami
     restart: unless-stopped
     environment:
