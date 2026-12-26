@@ -112,9 +112,16 @@ namespace MyMediaVerse.Shared.Interfaces
         public int EnrichedCount { get; set; }
 
         /// <summary>
-        /// Number of books Google Books had no usable match for. Not an error; the book stays a candidate.
+        /// Number of books Google Books had no match for. Not an error; the book is looked up again
+        /// later, and marked to skip after several misses in a row.
         /// </summary>
         public int NotFoundCount { get; set; }
+
+        /// <summary>
+        /// Number of books Google Books has, but without a description. Other missing fields may
+        /// still have been filled. Counted apart from <see cref="NotFoundCount"/>.
+        /// </summary>
+        public int FoundNoDescriptionCount { get; set; }
 
         /// <summary>
         /// Number of books whose lookup threw (network, API error).

@@ -414,7 +414,8 @@ namespace MyMediaVerse.UnitTests.Infrastructure
 
             var (result, changedIds) = await _service.EnrichBooksWithoutDescriptionsAsync(batchSize: 10, delayBetweenCallsMs: 0);
 
-            result.NotFoundCount.Should().Be(2);
+            result.NotFoundCount.Should().Be(1);
+            result.FoundNoDescriptionCount.Should().Be(1, "a book Google has without a description is not a miss");
             changedIds.Should().BeEquivalentTo(new[] { partial.Id },
                 "the partial match gained a publisher, which search shows; the miss changed nothing");
         }
@@ -564,8 +565,142 @@ namespace MyMediaVerse.UnitTests.Infrastructure
 
             await _service.EnrichBooksWithoutDescriptionsAsync(batchSize: 10, delayBetweenCallsMs: 0);
 
-            Context.Books.First(b => b.Id == book.Id).LastEnrichmentAttemptAt.Should().BeNull();
+            var stored = Context.Books.First(b => b.Id == book.Id);
+            stored.EnrichmentOutcome.Should().Be(EnrichmentOutcome.Failed);
+            stored.EnrichmentOutcomeReason.Should().Be("quota");
+            stored.EnrichmentNotFoundCount.Should().Be(0, "an error says nothing about whether Google has the book");
             (await _service.GetBooksNeedingEnrichmentCountAsync()).Should().Be(1);
+        }
+
+        #endregion
+
+        #region Stored outcome and the skip flag
+
+        [Fact]
+        public async Task EnrichBooksWithoutDescriptionsAsync_StoresTheOutcomeOfEachLookup()
+        {
+            var found = await SeedBook("Found", isbn: "9780000000001");
+            var partial = await SeedBook("Partial", isbn: "9780000000002");
+            var missing = await SeedBook("Missing", isbn: "9780000000003");
+            IsbnLookupReturns("9780000000001", Volume(id: "vol-found"));
+            IsbnLookupReturns("9780000000002", Volume(id: "vol-partial", description: null));
+            IsbnLookupReturns("9780000000003");
+
+            await _service.EnrichBooksWithoutDescriptionsAsync(batchSize: 10, delayBetweenCallsMs: 0);
+
+            Context.Books.First(b => b.Id == found.Id).EnrichmentOutcome.Should().Be(EnrichmentOutcome.Enriched);
+
+            var storedPartial = Context.Books.First(b => b.Id == partial.Id);
+            storedPartial.EnrichmentOutcome.Should().Be(EnrichmentOutcome.FoundIncomplete);
+            storedPartial.EnrichmentOutcomeReason.Should().Be(BookDescriptionEnrichmentService.NoDescriptionReason);
+            storedPartial.EnrichmentNotFoundCount.Should().Be(0);
+
+            var storedMissing = Context.Books.First(b => b.Id == missing.Id);
+            storedMissing.EnrichmentOutcome.Should().Be(EnrichmentOutcome.NotFound);
+            storedMissing.EnrichmentOutcomeReason.Should().Be(BookDescriptionEnrichmentService.NotFoundReason);
+            storedMissing.EnrichmentNotFoundCount.Should().Be(1);
+            storedMissing.SkipEnrichment.Should().BeFalse();
+        }
+
+        [Fact]
+        public async Task EnrichBooksWithoutDescriptionsAsync_ThirdMissInARow_MarksTheBookToSkip()
+        {
+            var book = await SeedBook(isbn: "9780123456789");
+            book.EnrichmentNotFoundCount = EnrichmentTracking.AutoSkipAfterNotFound - 1;
+            book.LastEnrichmentAttemptAt = DateTime.UtcNow.AddDays(-30);
+            await Context.SaveChangesAsync();
+            IsbnLookupReturns("9780123456789");
+
+            await _service.EnrichBooksWithoutDescriptionsAsync(batchSize: 10, delayBetweenCallsMs: 0);
+
+            var stored = Context.Books.First(b => b.Id == book.Id);
+            stored.SkipEnrichment.Should().BeTrue();
+
+            stored.LastEnrichmentAttemptAt = DateTime.UtcNow.AddDays(-30);
+            await Context.SaveChangesAsync();
+            (await _service.GetBooksNeedingEnrichmentCountAsync()).Should().Be(0, "a skipped book is never due again");
+        }
+
+        [Fact]
+        public async Task EnrichBooksWithoutDescriptionsAsync_LeavesOutBooksMarkedToSkip()
+        {
+            var skipped = await SeedBook("Skipped", isbn: "9780000000001");
+            skipped.SkipEnrichment = true;
+            await Context.SaveChangesAsync();
+            _mockGoogleBooksClient.SearchBooksByISBNAsync(Arg.Any<string>()).Returns(Results(Volume()));
+
+            var result = (await _service.EnrichBooksWithoutDescriptionsAsync(batchSize: 10, delayBetweenCallsMs: 0)).Report;
+
+            result.TotalProcessed.Should().Be(0);
+            await _mockGoogleBooksClient.DidNotReceive().SearchBooksByISBNAsync(Arg.Any<string>());
+        }
+
+        [Fact]
+        public async Task EnrichBookByIdAsync_LooksUpABookMarkedToSkip()
+        {
+            var book = await SeedBook(isbn: "9780123456789");
+            book.SkipEnrichment = true;
+            await Context.SaveChangesAsync();
+            IsbnLookupReturns("9780123456789", Volume());
+
+            var result = await _service.EnrichBookByIdAsync(book.Id);
+
+            result.Success.Should().BeTrue("the flag stops the scheduled runs, not a request for this one book");
+        }
+
+        #endregion
+
+        #region Lookup by normalized title and author
+
+        [Fact]
+        public async Task EnrichBookByIdAsync_SendsTheTitleWithoutItsSeriesSuffix_AndMatchesTheAuthorWrittenAnotherWay()
+        {
+            var book = await SeedBook("Naked in Death (In Death, #1)", "Robb,  J. D.", isbn: null);
+            TitleAuthorLookupReturns("Naked in Death", "J. D. Robb",
+                Volume(id: "right", title: "Naked in Death", authors: new[] { "J.D. Robb" }, description: "The first one."));
+
+            var result = await _service.EnrichBookByIdAsync(book.Id);
+
+            result.Success.Should().BeTrue();
+            Context.Books.First(b => b.Id == book.Id).GoogleVolumeId.Should().Be("right");
+        }
+
+        [Fact]
+        public async Task EnrichBookByIdAsync_AuthorWrittenAnotherWay_NeedsTheSameTitle()
+        {
+            var book = await SeedBook("Naked in Death", "Robb, J. D.", isbn: null);
+            TitleAuthorLookupReturns("Naked in Death", "J. D. Robb",
+                Volume(id: "other", title: "Glory in Death", authors: new[] { "J.D. Robb" }));
+
+            var result = await _service.EnrichBookByIdAsync(book.Id);
+
+            result.Success.Should().BeFalse();
+            Context.Books.First(b => b.Id == book.Id).GoogleVolumeId.Should().BeNull();
+        }
+
+        [Fact]
+        public async Task EnrichBookByIdAsync_NoMatchWithTheSubtitle_TriesTheMainTitle()
+        {
+            var book = await SeedBook("Quiet: The Power of Introverts", "Susan Cain", isbn: null);
+            TitleAuthorLookupReturns("Quiet: The Power of Introverts", "Susan Cain");
+            TitleAuthorLookupReturns("Quiet", "Susan Cain",
+                Volume(id: "quiet", title: "Quiet", authors: new[] { "Susan Cain" }, description: "About introverts."));
+
+            var result = await _service.EnrichBookByIdAsync(book.Id);
+
+            result.Success.Should().BeTrue();
+            Context.Books.First(b => b.Id == book.Id).GoogleVolumeId.Should().Be("quiet");
+        }
+
+        [Fact]
+        public async Task EnrichBookByIdAsync_TitleWithoutASubtitle_IsSearchedOnce()
+        {
+            var book = await SeedBook("Dune", "Frank Herbert", isbn: null);
+            TitleAuthorLookupReturns("Dune", "Frank Herbert");
+
+            await _service.EnrichBookByIdAsync(book.Id);
+
+            await _mockGoogleBooksClient.Received(1).SearchBooksAsync(Arg.Any<string>(), Arg.Any<int?>(), Arg.Any<int?>());
         }
 
         [Fact]

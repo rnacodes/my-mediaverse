@@ -60,7 +60,7 @@ namespace MyMediaVerse.Infrastructure.Services.Enrichment
         }
 
         public Task<int> GetPendingCountAsync(CancellationToken cancellationToken = default) =>
-            _context.Websites.CountAsync(w => w.EnrichedAt == null, cancellationToken);
+            _context.Websites.CountAsync(w => w.EnrichedAt == null && !w.SkipEnrichment, cancellationToken);
 
         #region Enrichment run
 
@@ -81,7 +81,7 @@ namespace MyMediaVerse.Infrastructure.Services.Enrichment
                 var candidates = await _context.Websites
                     .Include(w => w.Topics)
                     .Include(w => w.Genres)
-                    .Where(w => w.EnrichedAt == null)
+                    .Where(w => w.EnrichedAt == null && !w.SkipEnrichment)
                     .OrderBy(w => w.DateAdded)
                     .Take(limit)
                     .ToListAsync(cancellationToken);
@@ -153,6 +153,7 @@ namespace MyMediaVerse.Infrastructure.Services.Enrichment
                         result.FailedCount++;
                         result.Errors.Add($"Failed to enrich '{website.Title}' ({website.Link}): {ex.Message}");
                         _logger.LogWarning(ex, "Failed to enrich website {Id} ({Link})", website.Id, website.Link);
+                        await TryRecordFailureAsync(website, ex.Message);
                     }
                 }
 
@@ -320,6 +321,8 @@ namespace MyMediaVerse.Infrastructure.Services.Enrichment
                 website.LastHttpStatus = await ResolveFailureStatusAsync(ex, website.Link, cancellationToken);
                 website.LastCheckedDate = now;
                 website.EnrichedAt = now;
+                website.RecordEnrichmentAttempt(
+                    EnrichmentOutcome.Failed, $"The page could not be fetched (status {website.LastHttpStatus})", now);
                 outcome.Unreachable = true;
                 _logger.LogInformation("Website {Id} ({Link}) could not be fetched: status {Status}", website.Id, website.Link, website.LastHttpStatus);
 
@@ -378,7 +381,25 @@ namespace MyMediaVerse.Infrastructure.Services.Enrichment
             website.LastCheckedDate = now;
             website.LastHttpStatus = 200;
             website.EnrichedAt = now;
+            website.RecordEnrichmentAttempt(EnrichmentOutcome.Enriched, attemptedAt: now);
             return outcome;
+        }
+
+        /// <summary>
+        /// Stores a failed attempt on a website the run could not finish. Never throws: the run
+        /// has already counted the failure and moves on to the next website.
+        /// </summary>
+        private async Task TryRecordFailureAsync(Website website, string reason)
+        {
+            try
+            {
+                website.RecordEnrichmentAttempt(EnrichmentOutcome.Failed, reason);
+                await _context.SaveChangesAsync(CancellationToken.None);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Could not record the failed enrichment attempt for website {Id}", website.Id);
+            }
         }
 
         /// <summary>

@@ -6,7 +6,7 @@ namespace MyMediaVerse.Domain.Entities
     /// Represents an Obsidian note imported from a Quartz-published vault.
     /// Notes are separate from media items but can be linked to them via MediaItemNote.
     /// </summary>
-    public class Note
+    public class Note : IEnrichmentTracked
     {
         public Guid Id { get; set; } = Guid.NewGuid();
 
@@ -91,6 +91,18 @@ namespace MyMediaVerse.Domain.Entities
         /// If true, AI will not overwrite the description during sync.
         /// </summary>
         public bool IsDescriptionManual { get; set; } = false;
+
+        // Latest AI description attempt. See IEnrichmentTracked.
+        public EnrichmentOutcome? EnrichmentOutcome { get; set; }
+
+        [StringLength(EnrichmentTracking.ReasonMaxLength)]
+        public string? EnrichmentOutcomeReason { get; set; }
+
+        public DateTime? LastEnrichmentAttemptAt { get; set; }
+
+        public int EnrichmentNotFoundCount { get; set; }
+
+        public bool SkipEnrichment { get; set; }
 
         /// <summary>
         /// Navigation property for many-to-many relationship with media items.

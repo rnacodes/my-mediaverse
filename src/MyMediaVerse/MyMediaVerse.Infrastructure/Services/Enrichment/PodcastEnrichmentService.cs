@@ -41,13 +41,16 @@ namespace MyMediaVerse.Infrastructure.Services.Enrichment
         private IQueryable<PodcastSeries> TrackedSeriesWithGenres => _context.PodcastSeries.Include(p => p.Genres);
 
         /// <summary>
-        /// Never filled, and either never attempted or last attempted long enough ago to be worth
-        /// another try. Without the retry window a permanently dead feed would be reattempted on
-        /// every run, holding the front of the queue.
+        /// Never filled, not marked to skip, and either never attempted or last attempted long
+        /// enough ago to be worth another try. Without the retry window a permanently dead feed
+        /// would be reattempted on every run, holding the front of the queue.
         /// </summary>
         private static IQueryable<PodcastSeries> Eligible(IQueryable<PodcastSeries> series, DateTime retryCutoff) =>
             series.Where(p => p.EnrichedAt == null
+                && !p.SkipEnrichment
                 && (p.LastEnrichmentAttemptAt == null || p.LastEnrichmentAttemptAt < retryCutoff));
+
+        internal const string NotFoundReason = "No feed URL is set, and the podcast directory has no match";
 
         private DateTime RetryCutoff(DateTime now) =>
             now - TimeSpan.FromDays(Math.Max(0, _options.RetryAfterDays));
@@ -216,6 +219,7 @@ namespace MyMediaVerse.Infrastructure.Services.Enrichment
                         series.MetadataSource = SourceFor(directoryHit);
                     }
 
+                    series.RecordEnrichmentAttempt(EnrichmentOutcome.NotFound, NotFoundReason, now);
                     result.NotFoundCount++;
                     _logger.LogDebug("No feed could be found for podcast series {Title} ({Id})", series.Title, series.Id);
                     await SaveAsync(series, result, cancellationToken);
@@ -233,6 +237,7 @@ namespace MyMediaVerse.Infrastructure.Services.Enrichment
                 // The feed answered, so the series is filled even when it had nothing new to say.
                 // Leaving EnrichedAt null would put the row back in the queue forever.
                 series.EnrichedAt = now;
+                series.RecordEnrichmentAttempt(EnrichmentOutcome.Enriched, attemptedAt: now);
 
                 if (Snapshot(series) != before || genresAdded > 0)
                 {
@@ -284,7 +289,7 @@ namespace MyMediaVerse.Infrastructure.Services.Enrichment
                 var stamped = await _context.PodcastSeries.FirstOrDefaultAsync(p => p.Id == series.Id, cancellationToken);
                 if (stamped != null)
                 {
-                    stamped.LastEnrichmentAttemptAt = DateTime.UtcNow;
+                    stamped.RecordEnrichmentAttempt(EnrichmentOutcome.Failed, reason);
                     await _context.SaveChangesAsync(cancellationToken);
                 }
             }

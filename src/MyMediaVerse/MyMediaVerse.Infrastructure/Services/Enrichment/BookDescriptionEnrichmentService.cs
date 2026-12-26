@@ -12,8 +12,9 @@ namespace MyMediaVerse.Infrastructure.Services.Enrichment
 {
     /// <summary>
     /// Enriches books from the Google Books API. Looks a book up by ISBN when it has one, otherwise
-    /// by title plus author (accepting only a volume whose author list contains the book's author,
-    /// so a loose title search cannot attach the wrong book). Every write is fill-only: existing
+    /// by title plus author. The title is sent without its series suffix, and a volume is accepted
+    /// only when its author is the book's author: written the same way, or written differently
+    /// ("Robb, J. D." / "J.D. Robb") with the same title. Every write is fill-only: existing
     /// values are never overwritten, and the external ids the lookup returns are stored so the
     /// book acquires a stable identity for future dedup.
     /// Processes books in batches with rate limiting to respect API guidelines.
@@ -41,16 +42,24 @@ namespace MyMediaVerse.Infrastructure.Services.Enrichment
         public const int RetryAfterDays = 7;
 
         /// <summary>
-        /// Needs enrichment, and either never looked up or last looked up long enough ago to be
-        /// worth another try. Without the retry window, books Google has no description for would
-        /// be retried first on every run and stall the queue.
+        /// Needs enrichment, is not marked to skip, and either never looked up, or last looked up
+        /// long enough ago to be worth another try. Without the retry window, books Google has no
+        /// description for would be retried first on every run and stall the queue. A lookup that
+        /// ended in an error got no answer, so it does not wait.
         /// </summary>
         private static IQueryable<Book> Eligible(IQueryable<Book> books, DateTime now)
         {
             var retryCutoff = now.AddDays(-RetryAfterDays);
             return books.Where(NeedsEnrichment)
-                .Where(b => b.LastEnrichmentAttemptAt == null || b.LastEnrichmentAttemptAt < retryCutoff);
+                .Where(b => !b.SkipEnrichment)
+                .Where(b => b.LastEnrichmentAttemptAt == null
+                    || b.EnrichmentOutcome == EnrichmentOutcome.Failed
+                    || b.LastEnrichmentAttemptAt < retryCutoff);
         }
+
+        internal const string NotFoundReason = "No match in Google Books";
+        internal const string NoDescriptionReason = "Google Books has this book but no description";
+        internal const string NoLookupKeyReason = "No ISBN, or title and author, to look up";
 
         private readonly IApplicationDbContext _context;
         private readonly IGoogleBooksApiClient _googleBooksClient;
@@ -103,7 +112,7 @@ namespace MyMediaVerse.Infrastructure.Services.Enrichment
             {
                 // Never-looked-up books first, then the longest-waiting retries, oldest added first.
                 var booksToEnrich = await Eligible(_context.Books, result.StartedAt)
-                    .OrderBy(b => b.LastEnrichmentAttemptAt.HasValue)
+                    .OrderBy(b => b.LastEnrichmentAttemptAt != null && b.EnrichmentOutcome != EnrichmentOutcome.Failed)
                     .ThenBy(b => b.LastEnrichmentAttemptAt)
                     .ThenBy(b => b.DateAdded)
                     .Take(batchSize)
@@ -133,7 +142,7 @@ namespace MyMediaVerse.Infrastructure.Services.Enrichment
                     try
                     {
                         var outcome = await TryEnrichAsync(book, cancellationToken);
-                        book.LastEnrichmentAttemptAt = DateTime.UtcNow;
+                        RecordOutcome(book, outcome.Status);
 
                         switch (outcome.Status)
                         {
@@ -142,11 +151,15 @@ namespace MyMediaVerse.Infrastructure.Services.Enrichment
                                 enrichedIds.Add(book.Id);
                                 _logger.LogDebug("Enriched {Title}: filled {Fields}", book.Title, string.Join(", ", outcome.FilledFields));
                                 break;
-                            case EnrichStatus.NotFound:
-                                // Left null on purpose so the book is retried (after RetryAfterDays) if Google Books gains the data later.
-                                result.NotFoundCount++;
+                            case EnrichStatus.FoundNoDescription:
+                                // The description stays empty, so the book is retried (after RetryAfterDays) if Google Books gains it later.
+                                result.FoundNoDescriptionCount++;
                                 if (outcome.FilledFields.Count > 0) enrichedIds.Add(book.Id);
-                                _logger.LogDebug("No description found for: {Title}", book.Title);
+                                _logger.LogDebug("Google Books has no description for: {Title}", book.Title);
+                                break;
+                            case EnrichStatus.NotFound:
+                                result.NotFoundCount++;
+                                _logger.LogDebug("No Google Books match for: {Title}", book.Title);
                                 break;
                             case EnrichStatus.NoLookupKey:
                                 result.SkippedCount++;
@@ -168,6 +181,7 @@ namespace MyMediaVerse.Infrastructure.Services.Enrichment
                     {
                         result.FailedCount++;
                         result.FailedBookIds.Add(book.Id);
+                        book.RecordEnrichmentAttempt(EnrichmentOutcome.Failed, ex.Message);
                         result.Errors.Add($"Failed to enrich '{book.Title}': {ex.Message}");
                         _logger.LogWarning(ex, "Failed to enrich description for book: {Title}", book.Title);
                     }
@@ -200,8 +214,8 @@ namespace MyMediaVerse.Infrastructure.Services.Enrichment
                 result.CompletedAt = DateTime.UtcNow;
 
                 _logger.LogInformation(
-                    "Book description enrichment complete. Enriched: {Enriched}, NotFound: {NotFound}, Failed: {Failed}, Skipped: {Skipped}",
-                    result.EnrichedCount, result.NotFoundCount, result.FailedCount, result.SkippedCount);
+                    "Book description enrichment complete. Enriched: {Enriched}, NoDescription: {NoDescription}, NotFound: {NotFound}, Failed: {Failed}, Skipped: {Skipped}",
+                    result.EnrichedCount, result.FoundNoDescriptionCount, result.NotFoundCount, result.FailedCount, result.SkippedCount);
             }
             catch (OperationCanceledException)
             {
@@ -223,10 +237,11 @@ namespace MyMediaVerse.Infrastructure.Services.Enrichment
         public async Task<SingleBookEnrichmentResult> EnrichBookByIdAsync(Guid bookId, CancellationToken cancellationToken = default)
         {
             var result = new SingleBookEnrichmentResult();
+            Book? book = null;
 
             try
             {
-                var book = await _context.Books.FirstOrDefaultAsync(b => b.Id == bookId, cancellationToken);
+                book = await _context.Books.FirstOrDefaultAsync(b => b.Id == bookId, cancellationToken);
 
                 if (book == null)
                 {
@@ -248,6 +263,10 @@ namespace MyMediaVerse.Infrastructure.Services.Enrichment
                 var outcome = await TryEnrichAsync(book, cancellationToken);
                 result.FilledFields = outcome.FilledFields.ToList();
 
+                // Saves the outcome, plus any ids filled from a volume without a description.
+                RecordOutcome(book, outcome.Status);
+                await _context.SaveChangesAsync(cancellationToken);
+
                 switch (outcome.Status)
                 {
                     case EnrichStatus.NoLookupKey:
@@ -255,17 +274,13 @@ namespace MyMediaVerse.Infrastructure.Services.Enrichment
                         result.ErrorMessage = "Book has no ISBN or title and author to look up";
                         return result;
 
+                    case EnrichStatus.FoundNoDescription:
                     case EnrichStatus.NotFound:
-                        // Saves the attempt stamp, plus any ids filled from a volume without a description.
-                        book.LastEnrichmentAttemptAt = DateTime.UtcNow;
-                        await _context.SaveChangesAsync(cancellationToken);
                         result.ErrorMessage = "No description found in Google Books for this book";
                         _logger.LogInformation("No description found for: {Title}", book.Title);
                         return result;
 
                     case EnrichStatus.Enriched:
-                        book.LastEnrichmentAttemptAt = DateTime.UtcNow;
-                        await _context.SaveChangesAsync(cancellationToken);
                         result.Success = true;
                         result.Description = book.Description;
                         _logger.LogInformation("Successfully enriched {Title}: filled {Fields}", book.Title, string.Join(", ", outcome.FilledFields));
@@ -281,12 +296,48 @@ namespace MyMediaVerse.Infrastructure.Services.Enrichment
             {
                 result.ErrorMessage = $"Failed to enrich book: {ex.Message}";
                 _logger.LogError(ex, "Failed to enrich description for book ID: {BookId}", bookId);
+                await TryRecordFailureAsync(book, ex.Message);
             }
 
             return result;
         }
 
-        private enum EnrichStatus { Enriched, NotFound, NoLookupKey }
+        private static void RecordOutcome(Book book, EnrichStatus status)
+        {
+            switch (status)
+            {
+                case EnrichStatus.Enriched:
+                    book.RecordEnrichmentAttempt(EnrichmentOutcome.Enriched);
+                    break;
+                case EnrichStatus.FoundNoDescription:
+                    book.RecordEnrichmentAttempt(EnrichmentOutcome.FoundIncomplete, NoDescriptionReason);
+                    break;
+                case EnrichStatus.NotFound:
+                    book.RecordEnrichmentAttempt(EnrichmentOutcome.NotFound, NotFoundReason);
+                    break;
+                case EnrichStatus.NoLookupKey:
+                    book.RecordEnrichmentAttempt(EnrichmentOutcome.Skipped, NoLookupKeyReason);
+                    break;
+            }
+        }
+
+        /// <summary>Stores a failed single-book lookup. Never throws: the caller is already reporting the error.</summary>
+        private async Task TryRecordFailureAsync(Book? book, string reason)
+        {
+            if (book == null) return;
+
+            try
+            {
+                book.RecordEnrichmentAttempt(EnrichmentOutcome.Failed, reason);
+                await _context.SaveChangesAsync(CancellationToken.None);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Could not record the failed enrichment attempt for book {BookId}", book.Id);
+            }
+        }
+
+        private enum EnrichStatus { Enriched, FoundNoDescription, NotFound, NoLookupKey }
 
         private sealed record EnrichOutcome(EnrichStatus Status, IReadOnlyList<string> FilledFields);
 
@@ -315,10 +366,17 @@ namespace MyMediaVerse.Infrastructure.Services.Enrichment
 
             if (volume == null && hasTitleAndAuthor)
             {
-                _logger.LogDebug("Looking up {Title} by title and author {Author}", book.Title, book.Author);
-                var byTitleAuthor = await _googleBooksClient.SearchBooksAsync(
-                    $"intitle:{book.Title} inauthor:{BookAuthors.Primary(book.Author)}", maxResults: TitleAuthorSearchResults);
-                volume = byTitleAuthor?.Items?.FirstOrDefault(v => AuthorMatches(v, book.Author));
+                // Sent the way a catalog writes them: no "(Series, #1)" suffix, author as "First Last".
+                var searchAuthor = BookTextNormalizer.PrimaryAuthor(book.Author) ?? BookAuthors.Primary(book.Author);
+                var searchTitle = BookTextNormalizer.TitleWithoutSeries(book.Title);
+                volume = await SearchByTitleAndAuthorAsync(book, searchTitle, searchAuthor);
+
+                // Catalogs often list a book under its main title only.
+                var mainTitle = BookTextNormalizer.TitleWithoutSubtitle(book.Title);
+                if (volume == null && !string.Equals(mainTitle, searchTitle, StringComparison.Ordinal))
+                {
+                    volume = await SearchByTitleAndAuthorAsync(book, mainTitle, searchAuthor);
+                }
             }
 
             if (volume?.VolumeInfo == null)
@@ -334,8 +392,22 @@ namespace MyMediaVerse.Infrastructure.Services.Enrichment
                 _context.Update(book);
             }
 
-            var status = filled.Contains("description") ? EnrichStatus.Enriched : EnrichStatus.NotFound;
+            var status = filled.Contains("description") ? EnrichStatus.Enriched : EnrichStatus.FoundNoDescription;
             return new EnrichOutcome(status, filled);
+        }
+
+        private async Task<GoogleBooksVolumeDto?> SearchByTitleAndAuthorAsync(Book book, string title, string author)
+        {
+            _logger.LogDebug("Looking up {Title} by title and author {Author}", title, author);
+            var found = await _googleBooksClient.SearchBooksAsync(
+                $"intitle:{title} inauthor:{author}", maxResults: TitleAuthorSearchResults);
+            var items = found?.Items;
+            if (items == null) return null;
+
+            // The author written the same way wins; otherwise the same author written another
+            // way, which also has to carry the same title.
+            return items.FirstOrDefault(v => AuthorMatches(v, book.Author))
+                ?? items.FirstOrDefault(v => NormalizedMatch(v, book));
         }
 
         /// <summary>
@@ -433,6 +505,50 @@ namespace MyMediaVerse.Infrastructure.Services.Enrichment
             return authors.Any(a =>
                 string.Equals(a?.Trim(), wanted, StringComparison.OrdinalIgnoreCase)
                 || string.Equals(a?.Trim(), primary, StringComparison.OrdinalIgnoreCase));
+        }
+
+        /// <summary>
+        /// Same author once spacing, punctuation, accents and name order are ignored, or the same
+        /// surname and first initial ("Ursula K. Le Guin" / "Ursula Le Guin"); and the same title
+        /// once the series suffix is ignored. A subtitle may be missing on one side. A shared
+        /// surname alone is not enough: "Dune" by Brian Herbert is not "Dune" by Frank Herbert.
+        /// </summary>
+        internal static bool NormalizedMatch(GoogleBooksVolumeDto volume, Book book)
+        {
+            var info = volume.VolumeInfo;
+            if (info?.Authors == null || info.Authors.Length == 0) return false;
+
+            var authorKey = BookTextNormalizer.AuthorKey(book.Author);
+            var surnameKey = BookTextNormalizer.SurnameKey(book.Author);
+            var wordsKey = BookTextNormalizer.AuthorWordsKey(book.Author);
+            if (authorKey.Length == 0) return false;
+
+            var sameAuthor = info.Authors.Any(a =>
+            {
+                var otherKey = BookTextNormalizer.AuthorKey(a);
+                if (otherKey.Length == 0) return false;
+
+                return otherKey == authorKey
+                    || BookTextNormalizer.AuthorWordsKey(a) == wordsKey
+                    || (surnameKey.Length > 0
+                        && BookTextNormalizer.SurnameKey(a) == surnameKey
+                        && otherKey[0] == authorKey[0]);
+            });
+            if (!sameAuthor) return false;
+
+            var bookTitle = BookTextNormalizer.TitleKey(book.Title);
+            var bookMainTitle = BookTextNormalizer.ShortTitleKey(book.Title);
+            if (bookTitle.Length == 0) return false;
+
+            var volumeTitle = BookTextNormalizer.TitleKey(info.Title);
+            var volumeMainTitle = BookTextNormalizer.ShortTitleKey(info.Title);
+            var volumeFullTitle = BookTextNormalizer.TitleKey($"{info.Title} {info.Subtitle}");
+            if (volumeTitle.Length == 0) return false;
+
+            return volumeTitle == bookTitle
+                || volumeFullTitle == bookTitle
+                || volumeTitle == bookMainTitle
+                || volumeMainTitle == bookTitle;
         }
     }
 }

@@ -85,12 +85,15 @@ Content (excerpt):
                 if (string.IsNullOrWhiteSpace(description))
                 {
                     _logger.LogWarning("Empty description generated for note {NoteId}", noteId);
+                    note.RecordEnrichmentAttempt(EnrichmentOutcome.Skipped, EmptyDescriptionReason);
+                    await _context.SaveChangesAsync(cancellationToken);
                     return null;
                 }
 
                 // Update the note
                 note.AiDescription = description;
                 note.AiDescriptionGeneratedAt = DateTime.UtcNow;
+                note.RecordEnrichmentAttempt(EnrichmentOutcome.Enriched, attemptedAt: note.AiDescriptionGeneratedAt);
 
                 // The AI summary is the displayed description unless the user hand-edited it
                 if (!note.IsDescriptionManual)
@@ -106,7 +109,30 @@ Content (excerpt):
             catch (Exception ex)
             {
                 _logger.LogError(ex, "Error generating description for note {NoteId}", noteId);
+                await TryRecordNoteFailureAsync(noteId, ex.Message);
                 throw;
+            }
+        }
+
+        internal const string EmptyDescriptionReason = "The AI returned no description for this note";
+
+        /// <summary>
+        /// Stores a failed description attempt on the note. Never throws: the caller is already
+        /// reporting the original error.
+        /// </summary>
+        private async Task TryRecordNoteFailureAsync(Guid noteId, string reason)
+        {
+            try
+            {
+                var note = await _context.Notes.FirstOrDefaultAsync(n => n.Id == noteId, CancellationToken.None);
+                if (note == null) return;
+
+                note.RecordEnrichmentAttempt(EnrichmentOutcome.Failed, reason);
+                await _context.SaveChangesAsync(CancellationToken.None);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Could not record the failed description attempt for note {NoteId}", noteId);
             }
         }
 
@@ -121,7 +147,8 @@ Content (excerpt):
                 var notes = await _context.Notes
                     .Where(n => n.AiDescription == null
                              && !string.IsNullOrWhiteSpace(n.Content)
-                             && !n.IsDescriptionManual)
+                             && !n.IsDescriptionManual
+                             && !n.SkipEnrichment)
                     .OrderBy(n => n.DateImported)
                     .Take(batchSize)
                     .ToListAsync(cancellationToken);
@@ -191,7 +218,8 @@ Content (excerpt):
             return await _context.Notes
                 .CountAsync(n => n.AiDescription == null
                               && !string.IsNullOrWhiteSpace(n.Content)
-                              && !n.IsDescriptionManual);
+                              && !n.IsDescriptionManual
+                              && !n.SkipEnrichment);
         }
 
         #endregion

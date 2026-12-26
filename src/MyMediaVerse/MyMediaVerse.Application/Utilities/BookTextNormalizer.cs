@@ -93,6 +93,40 @@ namespace MyMediaVerse.Application.Utilities
             return shortKey.Length == 0 ? LettersAndDigits(withoutSeries) : shortKey;
         }
 
+        /// <summary>
+        /// The title as written, without a trailing series suffix and with single spaces:
+        /// "Naked in Death (In Death, #1)" → "Naked in Death". For sending to a catalog search.
+        /// </summary>
+        public static string TitleWithoutSeries(string? title) =>
+            Whitespace().Replace(WithoutSeriesSuffix(title), " ").Trim();
+
+        /// <summary>
+        /// The part of the title before the first ":", or the whole title when it has no subtitle.
+        /// </summary>
+        public static string TitleWithoutSubtitle(string? title)
+        {
+            var withoutSeries = TitleWithoutSeries(title);
+            var colon = withoutSeries.IndexOf(':');
+            var main = colon <= 0 ? string.Empty : withoutSeries[..colon].Trim();
+            return main.Length == 0 ? withoutSeries : main;
+        }
+
+        /// <summary>
+        /// Key for one person's name that ignores word order: "Petzold Charles" and
+        /// "Charles Petzold" give the same key. Empty when there is no usable author.
+        /// </summary>
+        public static string AuthorWordsKey(string? author)
+        {
+            var primary = PrimaryAuthor(author);
+            if (primary == null) return string.Empty;
+
+            var words = primary.Split(' ', StringSplitOptions.RemoveEmptyEntries)
+                .Select(LettersAndDigits)
+                .Where(w => w.Length > 0)
+                .OrderBy(w => w, StringComparer.Ordinal);
+            return string.Join(' ', words);
+        }
+
         private static string WithoutSeriesSuffix(string? title)
         {
             if (string.IsNullOrWhiteSpace(title)) return string.Empty;

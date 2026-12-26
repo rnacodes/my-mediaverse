@@ -394,6 +394,38 @@ namespace MyMediaVerse.UnitTests.Infrastructure
             var stored = await Reload(series.Id);
             stored.EnrichedAt.Should().BeNull();
             stored.LastEnrichmentAttemptAt.Should().NotBeNull();
+            stored.EnrichmentOutcome.Should().Be(EnrichmentOutcome.NotFound);
+            stored.EnrichmentOutcomeReason.Should().Be(PodcastEnrichmentService.NotFoundReason);
+            stored.EnrichmentNotFoundCount.Should().Be(1);
+        }
+
+        [Fact]
+        public async Task EnrichPendingPodcastsAsync_ThirdDirectoryMissInARow_MarksTheSeriesToSkip()
+        {
+            var series = Series("Unknown Show", applePodcastsId: "999", lastAttemptAt: DateTime.UtcNow.AddDays(-30));
+            series.EnrichmentNotFoundCount = EnrichmentTracking.AutoSkipAfterNotFound - 1;
+            await Seed(series);
+            _directory.LookupByAppleIdAsync("999", Arg.Any<CancellationToken>()).Returns((DirectoryPodcast?)null);
+
+            var result = (await _service.EnrichPendingPodcastsAsync(delayBetweenCallsMs: 0)).Report;
+
+            result.NotFoundCount.Should().Be(1);
+            (await Reload(series.Id)).SkipEnrichment.Should().BeTrue();
+        }
+
+        [Fact]
+        public async Task EnrichPendingPodcastsAsync_LeavesOutSeriesMarkedToSkip()
+        {
+            var series = Series(feedUrl: FeedUrl);
+            series.SkipEnrichment = true;
+            await Seed(series);
+
+            var result = (await _service.EnrichPendingPodcastsAsync(delayBetweenCallsMs: 0)).Report;
+
+            result.TotalProcessed.Should().Be(0);
+            result.PendingCount.Should().Be(0, "a skipped series is not waiting");
+            (await _service.GetPodcastsNeedingEnrichmentCountAsync()).Should().Be(0);
+            _feedReader.ReceivedCalls().Should().BeEmpty();
         }
 
         [Fact]
@@ -431,6 +463,9 @@ namespace MyMediaVerse.UnitTests.Infrastructure
             stored.EnrichedAt.Should().BeNull();
             // The attempt is recorded, so the retry window governs the next try.
             stored.LastEnrichmentAttemptAt.Should().NotBeNull();
+            stored.EnrichmentOutcome.Should().Be(EnrichmentOutcome.Failed);
+            stored.EnrichmentOutcomeReason.Should().NotBeNullOrWhiteSpace("the list shows why the feed could not be read");
+            stored.EnrichmentNotFoundCount.Should().Be(0);
         }
 
         [Fact]

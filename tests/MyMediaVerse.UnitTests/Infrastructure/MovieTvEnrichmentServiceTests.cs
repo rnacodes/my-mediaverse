@@ -163,6 +163,52 @@ namespace MyMediaVerse.UnitTests.Infrastructure
 
             result.NotFoundCount.Should().Be(1);
             result.EnrichedCount.Should().Be(0);
+
+            var stored = Context.Movies.First(m => m.Id == movie.Id);
+            stored.EnrichmentOutcome.Should().Be(EnrichmentOutcome.NotFound);
+            stored.EnrichmentOutcomeReason.Should().Be(MovieTvEnrichmentService.NotFoundReason);
+            (await _service.GetMoviesNeedingEnrichmentCountAsync())
+                .Should().Be(0, "a fresh miss waits out the retry window instead of holding the front of the queue");
+
+            stored.LastEnrichmentAttemptAt = DateTime.UtcNow.AddDays(-(MovieTvEnrichmentService.RetryAfterDays + 1));
+            await Context.SaveChangesAsync();
+            (await _service.GetMoviesNeedingEnrichmentCountAsync()).Should().Be(1, "after the window the movie is retried");
+        }
+
+        [Fact]
+        public async Task EnrichMoviesWithoutTmdbDataAsync_LookupError_StoresTheReason_AndStaysDue()
+        {
+            var movie = TestDataFactory.CreateMovie("Flaky Movie");
+            movie.TmdbId = null;
+            Context.Movies.Add(movie);
+            await Context.SaveChangesAsync();
+            _mockTmdbClient.SearchMoviesAsync(Arg.Any<string>(), Arg.Any<int>(), Arg.Any<string>())
+                .Returns<TmdbMovieSearchResultDto>(_ => throw new HttpRequestException("TMDB timed out"));
+
+            var result = (await _service.EnrichMoviesWithoutTmdbDataAsync(batchSize: 10, delayBetweenCallsMs: 0)).Report;
+
+            result.FailedCount.Should().Be(1);
+            var stored = Context.Movies.First(m => m.Id == movie.Id);
+            stored.EnrichmentOutcome.Should().Be(EnrichmentOutcome.Failed);
+            stored.EnrichmentOutcomeReason.Should().Be("TMDB timed out");
+            (await _service.GetMoviesNeedingEnrichmentCountAsync()).Should().Be(1);
+        }
+
+        [Fact]
+        public async Task GetNeedingEnrichmentCounts_LeaveOutItemsMarkedToSkip()
+        {
+            var movie = TestDataFactory.CreateMovie("Home Video");
+            movie.TmdbId = null;
+            movie.SkipEnrichment = true;
+            var show = TestDataFactory.CreateTvShow("Local Access Show");
+            show.TmdbId = null;
+            show.SkipEnrichment = true;
+            Context.Movies.Add(movie);
+            Context.TvShows.Add(show);
+            await Context.SaveChangesAsync();
+
+            (await _service.GetMoviesNeedingEnrichmentCountAsync()).Should().Be(0);
+            (await _service.GetTvShowsNeedingEnrichmentCountAsync()).Should().Be(0);
         }
 
         [Fact]
