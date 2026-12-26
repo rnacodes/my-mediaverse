@@ -127,6 +127,19 @@ namespace MyMediaVerse.Infrastructure.Migrations
                     b.Property<string>("Description")
                         .HasColumnType("text");
 
+                    b.Property<int>("EnrichmentNotFoundCount")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("EnrichmentOutcome")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("EnrichmentOutcomeReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<DateTime?>("LastEnrichmentAttemptAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<string>("Link")
                         .HasMaxLength(2000)
                         .HasColumnType("character varying(2000)");
@@ -149,6 +162,9 @@ namespace MyMediaVerse.Infrastructure.Migrations
 
                     b.Property<string>("RelatedNotes")
                         .HasColumnType("text");
+
+                    b.Property<bool>("SkipEnrichment")
+                        .HasColumnType("boolean");
 
                     b.Property<string>("Status")
                         .IsRequired()
@@ -431,16 +447,32 @@ namespace MyMediaVerse.Infrastructure.Migrations
                     b.Property<string>("Description")
                         .HasColumnType("text");
 
+                    b.Property<int>("EnrichmentNotFoundCount")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("EnrichmentOutcome")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("EnrichmentOutcomeReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
                     b.Property<bool>("IsDescriptionManual")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("boolean")
                         .HasDefaultValue(false);
+
+                    b.Property<DateTime?>("LastEnrichmentAttemptAt")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<DateTime?>("LastSyncedAt")
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<DateTime?>("NoteDate")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("SkipEnrichment")
+                        .HasColumnType("boolean");
 
                     b.Property<string>("Slug")
                         .IsRequired()
@@ -760,9 +792,6 @@ namespace MyMediaVerse.Infrastructure.Migrations
                         .HasMaxLength(17)
                         .HasColumnType("character varying(17)");
 
-                    b.Property<DateTime?>("LastEnrichmentAttemptAt")
-                        .HasColumnType("timestamp with time zone");
-
                     b.Property<string>("MyReview")
                         .HasMaxLength(10000)
                         .HasColumnType("character varying(10000)");
@@ -783,6 +812,14 @@ namespace MyMediaVerse.Infrastructure.Migrations
 
                     b.Property<int?>("ReadwiseBookId")
                         .HasColumnType("integer");
+
+                    b.Property<string>("SeriesName")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<string>("SeriesPosition")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
 
                     b.Property<int?>("YearPublished")
                         .HasColumnType("integer");
@@ -1063,9 +1100,6 @@ namespace MyMediaVerse.Infrastructure.Migrations
                     b.Property<string>("Language")
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)");
-
-                    b.Property<DateTime?>("LastEnrichmentAttemptAt")
-                        .HasColumnType("timestamp with time zone");
 
                     b.Property<DateTime?>("LastSyncDate")
                         .HasColumnType("timestamp with time zone");

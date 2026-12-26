@@ -65,12 +65,6 @@ namespace MyMediaVerse.Domain.Entities
         /// </summary>
         public DateTime? EnrichedAt { get; set; }
 
-        /// <summary>
-        /// UTC timestamp of the last enrichment attempt, successful or not. Used to space out retries
-        /// for series whose feed could not be read.
-        /// </summary>
-        public DateTime? LastEnrichmentAttemptAt { get; set; }
-
         // Total episodes count (from the feed or calculated)
         public int TotalEpisodes { get; set; } = 0;
 

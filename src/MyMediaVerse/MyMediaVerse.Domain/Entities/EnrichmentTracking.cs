@@ -1,0 +1,94 @@
+namespace MyMediaVerse.Domain.Entities
+{
+    /// <summary>
+    /// How the latest enrichment attempt for an item ended.
+    /// Appended, never reordered: the column stores the integer value.
+    /// </summary>
+    public enum EnrichmentOutcome
+    {
+        /// <summary>The source had the item and the fill completed.</summary>
+        Enriched = 0,
+
+        /// <summary>The source had the item but not everything wanted (a book with no description).</summary>
+        FoundIncomplete = 1,
+
+        /// <summary>The source was asked and had no match.</summary>
+        NotFound = 2,
+
+        /// <summary>The attempt ended in an error: a timeout, a rate limit, an unreadable feed.</summary>
+        Failed = 3,
+
+        /// <summary>Nothing was attempted because the item has nothing to look up with.</summary>
+        Skipped = 4
+    }
+
+    /// <summary>
+    /// The latest enrichment attempt, kept on the item itself. Only the most recent attempt is
+    /// stored; there is no history.
+    /// </summary>
+    public interface IEnrichmentTracked
+    {
+        EnrichmentOutcome? EnrichmentOutcome { get; set; }
+
+        /// <summary>Plain-language detail for the outcome, such as "feed is larger than 5 MB".</summary>
+        string? EnrichmentOutcomeReason { get; set; }
+
+        /// <summary>UTC time of the latest attempt, whatever its outcome.</summary>
+        DateTime? LastEnrichmentAttemptAt { get; set; }
+
+        /// <summary>Not-found attempts in a row. Reset when the source finds the item.</summary>
+        int EnrichmentNotFoundCount { get; set; }
+
+        /// <summary>
+        /// When true, the scheduled enrichment runs leave the item alone. Set by hand, or
+        /// automatically after <see cref="EnrichmentTracking.AutoSkipAfterNotFound"/> not-found
+        /// attempts in a row.
+        /// </summary>
+        bool SkipEnrichment { get; set; }
+    }
+
+    public static class EnrichmentTracking
+    {
+        /// <summary>Not-found attempts in a row after which an item stops being looked up.</summary>
+        public const int AutoSkipAfterNotFound = 3;
+
+        public const int ReasonMaxLength = 500;
+
+        /// <summary>
+        /// Stores the outcome of an attempt that just finished. A not-found outcome counts toward
+        /// the automatic skip; a found outcome resets the count. A failure leaves the count alone,
+        /// because an error says nothing about whether the source has the item.
+        /// </summary>
+        public static void RecordEnrichmentAttempt(
+            this IEnrichmentTracked item, EnrichmentOutcome outcome, string? reason = null, DateTime? attemptedAt = null)
+        {
+            item.EnrichmentOutcome = outcome;
+            item.EnrichmentOutcomeReason = Shorten(reason);
+            item.LastEnrichmentAttemptAt = attemptedAt ?? DateTime.UtcNow;
+
+            switch (outcome)
+            {
+                case EnrichmentOutcome.NotFound:
+                    item.EnrichmentNotFoundCount++;
+                    if (item.EnrichmentNotFoundCount >= AutoSkipAfterNotFound)
+                    {
+                        item.SkipEnrichment = true;
+                    }
+                    break;
+
+                case EnrichmentOutcome.Enriched:
+                case EnrichmentOutcome.FoundIncomplete:
+                    item.EnrichmentNotFoundCount = 0;
+                    break;
+            }
+        }
+
+        private static string? Shorten(string? reason)
+        {
+            if (string.IsNullOrWhiteSpace(reason)) return null;
+
+            var trimmed = reason.Trim();
+            return trimmed.Length <= ReasonMaxLength ? trimmed : trimmed[..ReasonMaxLength];
+        }
+    }
+}

@@ -405,7 +405,23 @@ namespace MyMediaVerse.UnitTests.Infrastructure
             saved.EnrichedAt.Should().NotBeNull();
             saved.LastCheckedDate.Should().NotBeNull();
             saved.Description.Should().BeNull();
+            saved.EnrichmentOutcome.Should().Be(EnrichmentOutcome.Failed);
+            saved.EnrichmentOutcomeReason.Should().Contain("404");
             await _screenshots.DidNotReceiveWithAnyArgs().CaptureScreenshotAsync(default!, default);
+        }
+
+        [Fact]
+        public async Task EnrichPendingAsync_LeavesOutWebsitesMarkedToSkip()
+        {
+            var skipped = await SeedStub("https://example.com/skip-me");
+            skipped.SkipEnrichment = true;
+            await Context.SaveChangesAsync();
+
+            var result = (await _service.EnrichPendingAsync(10)).Report;
+
+            result.TotalProcessed.Should().Be(0);
+            result.PendingCount.Should().Be(0);
+            await _scraper.DidNotReceiveWithAnyArgs().ScrapeWebsiteAsync(default!);
         }
 
         [Fact]

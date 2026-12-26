@@ -20,6 +20,8 @@ namespace MyMediaVerse.Infrastructure.Services.Enrichment
 
         private const string YouTubePlatformLower = "youtube";
 
+        internal const string NoLongerOnYouTubeReason = "YouTube no longer returns it; deleted or made private";
+
         private readonly IApplicationDbContext _context;
         private readonly IYouTubeApiClient _youTubeApiClient;
         private readonly ILogger<YouTubeRefreshService> _logger;
@@ -111,16 +113,16 @@ namespace MyMediaVerse.Infrastructure.Services.Enrichment
         }
 
         private IQueryable<YouTubeChannel> StaleChannels(DateTime cutoff) => _context.YouTubeChannels
-            .Where(c => c.ChannelExternalId != "")
+            .Where(c => c.ChannelExternalId != "" && !c.SkipEnrichment)
             .Where(c => c.LastSyncedAt == null || c.LastSyncedAt < cutoff);
 
         private IQueryable<YouTubePlaylist> StalePlaylists(DateTime cutoff) => _context.YouTubePlaylists
-            .Where(p => p.PlaylistExternalId != "")
+            .Where(p => p.PlaylistExternalId != "" && !p.SkipEnrichment)
             .Where(p => p.LastSyncedAt == null || p.LastSyncedAt < cutoff);
 
         private IQueryable<Video> StaleVideos(DateTime cutoff) => _context.Videos
             .Where(v => v.Platform.ToLower() == YouTubePlatformLower)
-            .Where(v => v.ExternalId != null && v.ExternalId != "")
+            .Where(v => v.ExternalId != null && v.ExternalId != "" && !v.SkipEnrichment)
             .Where(v => v.YouTubeRefreshedAt == null || v.YouTubeRefreshedAt < cutoff);
 
         // Each of the three loops returns false when the run has to stop (canceled, or the
@@ -140,6 +142,7 @@ namespace MyMediaVerse.Infrastructure.Services.Enrichment
                     if (youTube == null)
                     {
                         Skip(result, "channel", channel.Title, channel.ChannelExternalId);
+                        channel.RecordEnrichmentAttempt(EnrichmentOutcome.NotFound, NoLongerOnYouTubeReason);
                     }
                     else
                     {
@@ -150,6 +153,7 @@ namespace MyMediaVerse.Infrastructure.Services.Enrichment
                             if (!string.Equals(oldTitle, channel.Title, StringComparison.Ordinal))
                                 renamedChannelIds.Add(channel.Id);
                         }
+                        channel.RecordEnrichmentAttempt(EnrichmentOutcome.Enriched);
                     }
 
                     channel.LastSyncedAt = DateTime.UtcNow;
@@ -162,6 +166,7 @@ namespace MyMediaVerse.Infrastructure.Services.Enrichment
                 catch (Exception ex) when (ex is not YouTubeNotConfiguredException)
                 {
                     Fail(result, ex, "channel", channel.Title, channel.ChannelExternalId);
+                    channel.RecordEnrichmentAttempt(EnrichmentOutcome.Failed, ex.Message);
                 }
 
                 result.ChannelsProcessed++;
@@ -184,11 +189,13 @@ namespace MyMediaVerse.Infrastructure.Services.Enrichment
                     if (youTube == null)
                     {
                         Skip(result, "playlist", playlist.Title, playlist.PlaylistExternalId);
+                        playlist.RecordEnrichmentAttempt(EnrichmentOutcome.NotFound, NoLongerOnYouTubeReason);
                     }
                     else
                     {
                         if (Count(result, YouTubeMetadataApplier.Apply(playlist, youTube)))
                             changedIds.Add(playlist.Id);
+                        playlist.RecordEnrichmentAttempt(EnrichmentOutcome.Enriched);
                     }
 
                     playlist.LastSyncedAt = DateTime.UtcNow;
@@ -201,6 +208,7 @@ namespace MyMediaVerse.Infrastructure.Services.Enrichment
                 catch (Exception ex) when (ex is not YouTubeNotConfiguredException)
                 {
                     Fail(result, ex, "playlist", playlist.Title, playlist.PlaylistExternalId);
+                    playlist.RecordEnrichmentAttempt(EnrichmentOutcome.Failed, ex.Message);
                 }
 
                 result.PlaylistsProcessed++;
@@ -238,6 +246,10 @@ namespace MyMediaVerse.Infrastructure.Services.Enrichment
                 {
                     result.FailedCount += batch.Length;
                     result.VideosProcessed += batch.Length;
+                    foreach (var failed in batch)
+                    {
+                        failed.RecordEnrichmentAttempt(EnrichmentOutcome.Failed, ex.Message);
+                    }
                     result.AddError(
                         $"Failed to refresh a batch of {batch.Length} videos starting with '{batch[0].Title}': {ex.Message}");
                     _logger.LogWarning(ex, "Failed to refresh a batch of {Count} videos", batch.Length);
@@ -264,10 +276,12 @@ namespace MyMediaVerse.Infrastructure.Services.Enrichment
 
                         if (Count(result, YouTubeMetadataApplier.Apply(video, youTube, storedChannelId)))
                             changedIds.Add(video.Id);
+                        video.RecordEnrichmentAttempt(EnrichmentOutcome.Enriched);
                     }
                     else
                     {
                         Skip(result, "video", video.Title, video.ExternalId!);
+                        video.RecordEnrichmentAttempt(EnrichmentOutcome.NotFound, NoLongerOnYouTubeReason);
                     }
 
                     video.YouTubeRefreshedAt = DateTime.UtcNow;

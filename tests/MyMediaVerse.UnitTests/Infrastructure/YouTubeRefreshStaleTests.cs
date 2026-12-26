@@ -419,6 +419,9 @@ namespace MyMediaVerse.UnitTests.Infrastructure
             var kept = Stored(gone);
             kept.Title.Should().Be("Removed Upstream");
             kept.YouTubeRefreshedAt.Should().BeCloseTo(DateTime.UtcNow, TimeSpan.FromMinutes(1));
+            kept.EnrichmentOutcome.Should().Be(EnrichmentOutcome.NotFound);
+            kept.EnrichmentOutcomeReason.Should().Be(YouTubeRefreshService.NoLongerOnYouTubeReason);
+            Stored(fine).EnrichmentOutcome.Should().Be(EnrichmentOutcome.Enriched);
         }
 
         [Fact]
@@ -491,6 +494,8 @@ namespace MyMediaVerse.UnitTests.Infrastructure
             result.VideosProcessed.Should().Be(60);
             result.Errors.Should().ContainSingle().Which.Should().Contain("50 videos");
             result.RemainingCount.Should().Be(50);
+            Context.Videos.Count(v => v.EnrichmentOutcome == EnrichmentOutcome.Failed).Should().Be(50);
+            Context.Videos.Count(v => v.EnrichmentOutcome == EnrichmentOutcome.Enriched).Should().Be(10);
         }
 
         [Fact]

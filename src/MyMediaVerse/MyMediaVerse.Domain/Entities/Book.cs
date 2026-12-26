@@ -100,11 +100,17 @@ namespace MyMediaVerse.Domain.Entities
         public DateTime? EnrichedAt { get; set; }
 
         /// <summary>
-        /// UTC timestamp of the last Google Books lookup that got an answer (a match or a miss).
-        /// Used to space out retries for books Google has no description for, so they don't hold
-        /// the front of the enrichment queue. Lookups that error out leave it unchanged.
+        /// Name of the series the book belongs to, without the position ("In Death").
         /// </summary>
-        public DateTime? LastEnrichmentAttemptAt { get; set; }
+        [StringLength(500)]
+        public string? SeriesName { get; set; }
+
+        /// <summary>
+        /// Position in the series as written by the source. Text, because sources use
+        /// values such as "0.5" and "1-2".
+        /// </summary>
+        [StringLength(50)]
+        public string? SeriesPosition { get; set; }
 
         /// <summary>
         /// Navigation property: Highlights associated with this book

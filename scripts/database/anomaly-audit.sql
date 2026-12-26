@@ -16,7 +16,7 @@ WITH book AS MATERIALIZED (
            b."Author" AS author,
            b."GoodreadsBookId" IS NOT NULL AS from_goodreads,
            b."EnrichedAt" AS enriched_at,
-           b."LastEnrichmentAttemptAt" AS attempted_at,
+           m."LastEnrichmentAttemptAt" AS attempted_at,
            substring(split_part(regexp_replace(lower(trim(b."Author")), '( and |&|;).*$', ''), ',', 1)
                      from '([^[:space:]]+)[[:space:]]*$') AS surname
     FROM "Books" b JOIN "MediaItems" m ON m."Id" = b."Id"

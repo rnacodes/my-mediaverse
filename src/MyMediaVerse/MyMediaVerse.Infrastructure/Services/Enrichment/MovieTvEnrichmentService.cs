@@ -36,17 +36,47 @@ namespace MyMediaVerse.Infrastructure.Services.Enrichment
         /// <inheritdoc />
         public async Task<int> GetMoviesNeedingEnrichmentCountAsync()
         {
-            return await _context.Movies
-                .Where(m => m.TmdbId == null || m.TmdbId == "")
-                .CountAsync();
+            return await PendingMovies(DateTime.UtcNow).CountAsync();
         }
 
         /// <inheritdoc />
         public async Task<int> GetTvShowsNeedingEnrichmentCountAsync()
         {
-            return await _context.TvShows
+            return await PendingTvShows(DateTime.UtcNow).CountAsync();
+        }
+
+        /// <summary>
+        /// Days an item TMDB had no match for waits before it is looked up again, so it does not
+        /// hold the front of the queue on every run.
+        /// </summary>
+        public const int RetryAfterDays = 7;
+
+        internal const string NotFoundReason = "No match in TMDB for this title";
+
+        /// <summary>
+        /// No TMDB id yet, not marked to skip, and not inside the wait after a not-found lookup.
+        /// A lookup that ended in an error does not wait.
+        /// </summary>
+        private IQueryable<Movie> PendingMovies(DateTime now)
+        {
+            var retryCutoff = now.AddDays(-RetryAfterDays);
+            return _context.Movies
+                .Where(m => m.TmdbId == null || m.TmdbId == "")
+                .Where(m => !m.SkipEnrichment)
+                .Where(m => m.EnrichmentOutcome != EnrichmentOutcome.NotFound
+                    || m.LastEnrichmentAttemptAt == null
+                    || m.LastEnrichmentAttemptAt < retryCutoff);
+        }
+
+        private IQueryable<TvShow> PendingTvShows(DateTime now)
+        {
+            var retryCutoff = now.AddDays(-RetryAfterDays);
+            return _context.TvShows
                 .Where(t => t.TmdbId == null || t.TmdbId == "")
-                .CountAsync();
+                .Where(t => !t.SkipEnrichment)
+                .Where(t => t.EnrichmentOutcome != EnrichmentOutcome.NotFound
+                    || t.LastEnrichmentAttemptAt == null
+                    || t.LastEnrichmentAttemptAt < retryCutoff);
         }
 
         /// <inheritdoc />
@@ -71,9 +101,8 @@ namespace MyMediaVerse.Infrastructure.Services.Enrichment
             try
             {
                 // Get movies that need enrichment: have no TmdbId
-                var moviesToEnrich = await _context.Movies
+                var moviesToEnrich = await PendingMovies(DateTime.UtcNow)
                     .Include(m => m.Genres)
-                    .Where(m => m.TmdbId == null || m.TmdbId == "")
                     .OrderBy(m => m.DateAdded) // Process oldest first
                     .Take(batchSize)
                     .ToListAsync(cancellationToken);
@@ -109,6 +138,7 @@ namespace MyMediaVerse.Infrastructure.Services.Enrichment
 
                         if (searchResult.Results == null || searchResult.Results.Length == 0)
                         {
+                            movie.RecordEnrichmentAttempt(EnrichmentOutcome.NotFound, NotFoundReason);
                             result.NotFoundCount++;
                             _logger.LogDebug("No TMDB match found for movie: {Title}", movie.Title);
                             continue;
@@ -126,6 +156,7 @@ namespace MyMediaVerse.Infrastructure.Services.Enrichment
                         await FillGenresAsync(movie.Genres, movieDetails.Genres, genreResolver);
                         movie.EnrichedAt = DateTime.UtcNow;
                         movie.TmdbRefreshedAt = movie.EnrichedAt;
+                        movie.RecordEnrichmentAttempt(EnrichmentOutcome.Enriched, attemptedAt: movie.EnrichedAt);
                         _context.Update(movie);
                         result.EnrichedCount++;
                         enrichedIds.Add(movie.Id);
@@ -136,6 +167,7 @@ namespace MyMediaVerse.Infrastructure.Services.Enrichment
                     catch (Exception ex)
                     {
                         result.FailedCount++;
+                        movie.RecordEnrichmentAttempt(EnrichmentOutcome.Failed, ex.Message);
                         result.Errors.Add($"Failed to enrich movie '{movie.Title}': {ex.Message}");
                         _logger.LogWarning(ex, "Failed to enrich movie: {Title}", movie.Title);
                     }
@@ -190,9 +222,8 @@ namespace MyMediaVerse.Infrastructure.Services.Enrichment
             try
             {
                 // Get TV shows that need enrichment: have no TmdbId
-                var tvShowsToEnrich = await _context.TvShows
+                var tvShowsToEnrich = await PendingTvShows(DateTime.UtcNow)
                     .Include(t => t.Genres)
-                    .Where(t => t.TmdbId == null || t.TmdbId == "")
                     .OrderBy(t => t.DateAdded) // Process oldest first
                     .Take(batchSize)
                     .ToListAsync(cancellationToken);
@@ -228,6 +259,7 @@ namespace MyMediaVerse.Infrastructure.Services.Enrichment
 
                         if (searchResult.Results == null || searchResult.Results.Length == 0)
                         {
+                            tvShow.RecordEnrichmentAttempt(EnrichmentOutcome.NotFound, NotFoundReason);
                             result.NotFoundCount++;
                             _logger.LogDebug("No TMDB match found for TV show: {Title}", tvShow.Title);
                             continue;
@@ -245,6 +277,7 @@ namespace MyMediaVerse.Infrastructure.Services.Enrichment
                         await FillGenresAsync(tvShow.Genres, tvShowDetails.Genres, genreResolver);
                         tvShow.EnrichedAt = DateTime.UtcNow;
                         tvShow.TmdbRefreshedAt = tvShow.EnrichedAt;
+                        tvShow.RecordEnrichmentAttempt(EnrichmentOutcome.Enriched, attemptedAt: tvShow.EnrichedAt);
                         _context.Update(tvShow);
                         result.EnrichedCount++;
                         enrichedIds.Add(tvShow.Id);
@@ -255,6 +288,7 @@ namespace MyMediaVerse.Infrastructure.Services.Enrichment
                     catch (Exception ex)
                     {
                         result.FailedCount++;
+                        tvShow.RecordEnrichmentAttempt(EnrichmentOutcome.Failed, ex.Message);
                         result.Errors.Add($"Failed to enrich TV show '{tvShow.Title}': {ex.Message}");
                         _logger.LogWarning(ex, "Failed to enrich TV show: {Title}", tvShow.Title);
                     }

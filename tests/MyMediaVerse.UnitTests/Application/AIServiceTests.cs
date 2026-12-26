@@ -109,6 +109,58 @@ namespace MyMediaVerse.UnitTests.Application
 
             var updatedNote = Context.Notes.First(n => n.Id == note.Id);
             updatedNote.AiDescription.Should().Be("Generated description");
+            updatedNote.EnrichmentOutcome.Should().Be(EnrichmentOutcome.Enriched);
+            updatedNote.LastEnrichmentAttemptAt.Should().NotBeNull();
+        }
+
+        [Fact]
+        public async Task GenerateNoteDescriptionAsync_EmptyAnswer_StoresSkippedWithTheReason()
+        {
+            var note = TestDataFactory.CreateNote("Short Note");
+            note.Content = "ok";
+            Context.Notes.Add(note);
+            await Context.SaveChangesAsync();
+            _mockGradientClient.GenerateTextAsync(
+                Arg.Any<string>(), Arg.Any<string>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
+                .Returns("  ");
+
+            var description = await _service.GenerateNoteDescriptionAsync(note.Id);
+
+            description.Should().BeNull();
+            var stored = Context.Notes.First(n => n.Id == note.Id);
+            stored.EnrichmentOutcome.Should().Be(EnrichmentOutcome.Skipped);
+            stored.EnrichmentOutcomeReason.Should().Be(AIService.EmptyDescriptionReason);
+        }
+
+        [Fact]
+        public async Task GenerateNoteDescriptionAsync_AiError_StoresFailedWithTheReason_AndStillThrows()
+        {
+            var note = TestDataFactory.CreateNote("Unlucky Note");
+            note.Content = "Some real content";
+            Context.Notes.Add(note);
+            await Context.SaveChangesAsync();
+            _mockGradientClient.GenerateTextAsync(
+                Arg.Any<string>(), Arg.Any<string>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
+                .Returns<string?>(_ => throw new HttpRequestException("rate limited"));
+
+            var act = () => _service.GenerateNoteDescriptionAsync(note.Id);
+
+            await act.Should().ThrowAsync<HttpRequestException>();
+            var stored = Context.Notes.First(n => n.Id == note.Id);
+            stored.EnrichmentOutcome.Should().Be(EnrichmentOutcome.Failed);
+            stored.EnrichmentOutcomeReason.Should().Be("rate limited");
+        }
+
+        [Fact]
+        public async Task GetNotesNeedingDescriptionCountAsync_LeavesOutNotesMarkedToSkip()
+        {
+            var note = TestDataFactory.CreateNote("Skipped Note");
+            note.Content = "Some real content";
+            note.SkipEnrichment = true;
+            Context.Notes.Add(note);
+            await Context.SaveChangesAsync();
+
+            (await _service.GetNotesNeedingDescriptionCountAsync()).Should().Be(0);
         }
 
         [Fact]

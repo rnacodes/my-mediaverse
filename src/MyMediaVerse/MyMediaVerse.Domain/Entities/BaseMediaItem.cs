@@ -2,7 +2,7 @@ using System.ComponentModel.DataAnnotations;
 
 namespace MyMediaVerse.Domain.Entities
 {
-    public abstract class BaseMediaItem
+    public abstract class BaseMediaItem : IEnrichmentTracked
     {
         public Guid Id { get; set; } = Guid.NewGuid(); // Primary Key
         
@@ -50,6 +50,18 @@ namespace MyMediaVerse.Domain.Entities
         [StringLength(2000)]
         public string? Thumbnail { get; set; }
         
+        // Latest enrichment attempt. See IEnrichmentTracked.
+        public EnrichmentOutcome? EnrichmentOutcome { get; set; }
+
+        [StringLength(EnrichmentTracking.ReasonMaxLength)]
+        public string? EnrichmentOutcomeReason { get; set; }
+
+        public DateTime? LastEnrichmentAttemptAt { get; set; }
+
+        public int EnrichmentNotFoundCount { get; set; }
+
+        public bool SkipEnrichment { get; set; }
+
         // Navigation property for many-to-many relationship with Mixlists
         public ICollection<Mixlist> Mixlists { get; set; } = new List<Mixlist>();
 
