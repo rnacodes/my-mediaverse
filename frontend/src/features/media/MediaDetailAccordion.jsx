@@ -445,6 +445,22 @@ function MediaDetailAccordion({ mediaItem, navigate, videoPlaylists = [], onBook
               </Box>
             )}
 
+            {mediaItem.seriesName && (
+              <Box sx={{
+                display: 'flex',
+                flexDirection: { xs: 'column', sm: 'row' },
+                alignItems: { xs: 'flex-start', sm: 'center' },
+                gap: { xs: 0.5, sm: 0 }
+              }}>
+                <Typography variant="body1" sx={{ mr: 1, minWidth: { sm: '140px' }, fontSize: '1rem' }}>
+                  <strong>Series:</strong>
+                </Typography>
+                <Typography variant="body1" sx={{ fontSize: '1rem' }}>
+                  {mediaItem.seriesPosition ? `${mediaItem.seriesName} (#${mediaItem.seriesPosition})` : mediaItem.seriesName}
+                </Typography>
+              </Box>
+            )}
+
             {mediaItem.goodreadsRating && (
               <Box sx={{
                 display: 'flex',

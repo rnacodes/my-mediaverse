@@ -111,5 +111,11 @@ namespace MyMediaVerse.DTOs
         [StringLength(500)]
         [JsonPropertyName("originalName")]
         public string? OriginalName { get; set; }
+
+        /// <summary>
+        /// Leaves the item out of scheduled enrichment runs. Null keeps the stored value.
+        /// </summary>
+        [JsonPropertyName("skipEnrichment")]
+        public bool? SkipEnrichment { get; set; }
     }
 }

@@ -641,7 +641,7 @@ namespace MyMediaVerse.UnitTests.Application
         }
 
         [Fact]
-        public async Task ImportFromCsvAsync_SeriesInTheTitle_MarksTheBookAsPartOfASeries_AndKeepsTheTitle()
+        public async Task ImportFromCsvAsync_SeriesInTheTitle_FillsTheSeriesFields_AndStoresThePlainTitle()
         {
             await _service.ImportFromCsvAsync(CsvStream(
                 ShelvedRow("The Golem's Eye (Bartimaeus, #2)", "Jonathan Stroud", bookshelves: "fantasy") + "\n" +
@@ -649,8 +649,44 @@ namespace MyMediaVerse.UnitTests.Application
 
             var series = await Context.Books.SingleAsync(b => b.Author == "Jonathan Stroud");
             series.PartOfSeries.Should().BeTrue();
-            series.Title.Should().Be("The Golem's Eye (Bartimaeus, #2)");
-            (await Context.Books.SingleAsync(b => b.Author == "Jane Mount")).PartOfSeries.Should().BeFalse();
+            series.Title.Should().Be("The Golem's Eye");
+            series.SeriesName.Should().Be("Bartimaeus");
+            series.SeriesPosition.Should().Be("2");
+
+            var standalone = await Context.Books.SingleAsync(b => b.Author == "Jane Mount");
+            standalone.PartOfSeries.Should().BeFalse();
+            standalone.SeriesName.Should().BeNull();
+            standalone.Title.Should().Be("Bibliophile: An Illustrated Miscellany");
+        }
+
+        [Fact]
+        public async Task ImportFromCsvAsync_Reimport_FindsTheBookStoredUnderItsPlainTitle()
+        {
+            var row = ShelvedRow("The Golem's Eye (Bartimaeus, #2)", "Jonathan Stroud", bookshelves: "fantasy");
+            await _service.ImportFromCsvAsync(CsvStream(row));
+
+            var second = await _service.ImportFromCsvAsync(CsvStream(row), updateExisting: true);
+
+            second.CreatedCount.Should().Be(0);
+            (await Context.Books.CountAsync()).Should().Be(1);
+        }
+
+        [Fact]
+        public async Task ImportFromCsvAsync_ExistingBook_KeepsATitleEditedInTheApp_AndASeriesAlreadyFilled()
+        {
+            var existing = TestDataFactory.CreateBook("Identity: My Edition", "Ted Dekker");
+            existing.GoodreadsBookId = 111;
+            existing.SeriesName = "Eyes Wide Open Saga";
+            Context.Books.Add(existing);
+            await Context.SaveChangesAsync();
+
+            await _service.ImportFromCsvAsync(CsvStream(
+                Row("Identity (Eyes Wide Open, #1)", "Ted Dekker", bookId: "111")), updateExisting: true);
+
+            var book = await Context.Books.SingleAsync();
+            book.Title.Should().Be("Identity: My Edition");
+            book.SeriesName.Should().Be("Eyes Wide Open Saga");
+            book.SeriesPosition.Should().BeNull();
         }
 
         [Fact]
@@ -666,6 +702,9 @@ namespace MyMediaVerse.UnitTests.Application
 
             var book = await Context.Books.SingleAsync();
             book.PartOfSeries.Should().BeTrue();
+            book.Title.Should().Be("Identity");
+            book.SeriesName.Should().Be("Eyes Wide Open");
+            book.SeriesPosition.Should().Be("1");
             book.GoodreadsTags.Should().Equal("to-read,", "horror");
             book.Author.Should().Be("Ted  Dekker");
         }

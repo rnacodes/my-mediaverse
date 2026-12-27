@@ -84,6 +84,12 @@ namespace MyMediaVerse.DTOs
         
         [JsonPropertyName("totalEpisodes")]
         public int TotalEpisodes { get; set; } = 0;
+
+        /// <summary>
+        /// Leaves the item out of scheduled enrichment runs. Null keeps the stored value.
+        /// </summary>
+        [JsonPropertyName("skipEnrichment")]
+        public bool? SkipEnrichment { get; set; }
     }
 }
 

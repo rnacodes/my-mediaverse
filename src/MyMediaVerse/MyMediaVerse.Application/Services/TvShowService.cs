@@ -203,6 +203,7 @@ namespace MyMediaVerse.Application.Services
                 tvShow.Description = dto.Description;
                 tvShow.RelatedNotes = StoredValue.UnlessProvided(dto.RelatedNotes, tvShow.RelatedNotes);
                 tvShow.Thumbnail = dto.Thumbnail;
+                tvShow.ApplySkipEnrichmentChoice(dto.SkipEnrichment);
                 tvShow.Creator = dto.Creator;
                 tvShow.Cast = dto.Cast;
                 tvShow.FirstAirYear = dto.FirstAirYear;

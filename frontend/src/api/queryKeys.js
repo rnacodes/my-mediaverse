@@ -183,3 +183,8 @@ export const backgroundJobsKeys = {
   movieTvEnrichmentStatus: () => [...backgroundJobsKeys.all, 'movieTvEnrichment', 'status'],
   podcastEnrichmentStatus: () => [...backgroundJobsKeys.all, 'podcastEnrichment', 'status'],
 };
+
+export const enrichmentAttentionKeys = {
+  all: ['enrichmentAttention'],
+  list: (filters) => [...enrichmentAttentionKeys.all, 'list', filters ?? {}],
+};

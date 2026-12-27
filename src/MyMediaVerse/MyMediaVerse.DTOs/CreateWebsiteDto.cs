@@ -79,6 +79,11 @@ namespace MyMediaVerse.DTOs
         /// When the website was finished/consumed. Null on update leaves it unchanged.
         /// </summary>
         public DateTime? DateCompleted { get; set; }
+
+        /// <summary>
+        /// Leaves the item out of scheduled enrichment runs. Null keeps the stored value.
+        /// </summary>
+        public bool? SkipEnrichment { get; set; }
     }
 }
 

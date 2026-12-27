@@ -12,6 +12,7 @@ public static class ApplicationServicesExtensions
         services.AddScoped<IAuthService, AuthService>();
         services.AddScoped<IPodcastService, PodcastService>();
         services.AddScoped<IBookService, BookService>();
+        services.AddScoped<IEnrichmentAttentionService, EnrichmentAttentionService>();
         services.AddScoped<IBookMappingService, BookMappingService>();
         services.AddScoped<IMovieService, MovieService>();
         services.AddScoped<IMovieMappingService, MovieMappingService>();

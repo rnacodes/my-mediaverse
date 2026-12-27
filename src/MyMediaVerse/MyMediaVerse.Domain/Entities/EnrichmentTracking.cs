@@ -90,5 +90,21 @@ namespace MyMediaVerse.Domain.Entities
             var trimmed = reason.Trim();
             return trimmed.Length <= ReasonMaxLength ? trimmed : trimmed[..ReasonMaxLength];
         }
+
+        /// <summary>
+        /// Applies a skip choice made by hand. Null leaves the item as it is. Turning the
+        /// flag off also clears the not-found count, so the item gets a fresh set of attempts
+        /// before the flag can set itself again.
+        /// </summary>
+        public static void ApplySkipEnrichmentChoice(this IEnrichmentTracked item, bool? skip)
+        {
+            if (skip is null || skip == item.SkipEnrichment) return;
+
+            item.SkipEnrichment = skip.Value;
+            if (!skip.Value)
+            {
+                item.EnrichmentNotFoundCount = 0;
+            }
+        }
     }
 }

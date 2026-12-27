@@ -174,6 +174,7 @@ namespace MyMediaVerse.Application.Services
             series.Description = dto.Description;
             series.RelatedNotes = StoredValue.UnlessProvided(dto.RelatedNotes, series.RelatedNotes);
             series.Thumbnail = dto.Thumbnail;
+            series.ApplySkipEnrichmentChoice(dto.SkipEnrichment);
             series.Publisher = dto.Publisher;
 
             // The feed and the Apple id are the series' identity; the edit form does not send

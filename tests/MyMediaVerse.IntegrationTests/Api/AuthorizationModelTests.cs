@@ -45,6 +45,8 @@ namespace MyMediaVerse.IntegrationTests.Api
                 ["AI.GenerateNoteDescriptionsBatch"] = Authorized,
                 ["AI.GetPendingNoteDescriptionsCount"] = Authorized,
                 ["AI.GetStatus"] = Authorized,
+                ["AdminEnrichment.GetAttentionList"] = Authorized,
+                ["AdminEnrichment.SetSkip"] = Authorized,
                 ["Article.BulkFetchContent"] = Authorized,
                 ["Article.CreateArticle"] = Unclassified,
                 ["Article.DeduplicateArticles"] = Authorized,

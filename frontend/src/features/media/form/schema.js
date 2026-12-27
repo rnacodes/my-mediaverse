@@ -14,6 +14,7 @@ export const defaultValues = {
   genres: [],
   topics: [],
   selectedMixlists: [],
+  skipEnrichment: false,
   // Book
   author: '',
   isbn: '',
@@ -21,6 +22,8 @@ export const defaultValues = {
   goodreadsRating: '',
   format: 'Digital',
   partOfSeries: false,
+  seriesName: '',
+  seriesPosition: '',
   yearPublished: '',
   dateRead: '',
   myReview: '',
@@ -65,6 +68,12 @@ export const defaultValues = {
 
 // Base fields a source owns, by media type. The edit form disables these and
 // sends their stored values back unchanged.
+// Types the scheduled enrichment runs look up. Podcast episodes are not among them.
+const ENRICHED_TYPES = ['Book', 'Movie', 'TVShow', 'Video', 'Website', 'Channel', 'Playlist'];
+
+export const supportsSkipEnrichment = (mediaType, podcastType) =>
+  ENRICHED_TYPES.includes(mediaType) || (mediaType === 'Podcast' && podcastType === 'Series');
+
 export const lockedFieldsByType = {
   Article: ['title', 'link', 'description', 'thumbnail', 'status'],
   Channel: ['link', 'thumbnail'],
@@ -86,6 +95,7 @@ export const mediaSchema = z
     genres: z.array(z.string()),
     topics: z.array(z.string()),
     selectedMixlists: z.array(z.any()),
+    skipEnrichment: z.boolean(),
     // Book
     author: z.string().optional(),
     isbn: z.string().optional(),
@@ -93,6 +103,8 @@ export const mediaSchema = z
     goodreadsRating: z.string().optional(),
     format: z.string(),
     partOfSeries: z.boolean(),
+    seriesName: z.string().optional(),
+    seriesPosition: z.string().optional(),
     yearPublished: z.string().optional(),
     dateRead: z.string().optional(),
     myReview: z.string().optional(),
@@ -166,6 +178,7 @@ export function mapMediaItemToFormValues(mediaItem) {
     thumbnail: m.thumbnail ?? '',
     topics: Array.isArray(m.topics) ? m.topics : [],
     genres: Array.isArray(m.genres) ? m.genres : [],
+    skipEnrichment: !!m.skipEnrichment,
   };
 
   switch (mediaType) {
@@ -178,6 +191,8 @@ export function mapMediaItemToFormValues(mediaItem) {
         goodreadsRating: toFieldStr(m.goodreadsRating),
         format: m.format || 'Digital',
         partOfSeries: !!m.partOfSeries,
+        seriesName: m.seriesName ?? '',
+        seriesPosition: m.seriesPosition ?? '',
         publisher: m.publisher ?? '',
         yearPublished: toFieldStr(m.yearPublished),
         dateRead: toDateInput(m.dateRead),
@@ -289,6 +304,7 @@ export function buildMediaPayload(d) {
   if (d.ownershipStatus) payload.ownershipStatus = d.ownershipStatus;
   if (d.description?.trim()) payload.description = d.description;
   payload.thumbnail = d.thumbnail?.trim() ? d.thumbnail : null;
+  payload.skipEnrichment = !!d.skipEnrichment;
   return payload;
 }
 
@@ -299,7 +315,12 @@ export function buildBookPayload(d) {
     isbn: d.isbn || null,
     asin: d.asin || null,
     format: d.format,
-    partOfSeries: d.partOfSeries,
+    // A named series always counts as part of a series. Blank series fields are sent
+    // as '' so the backend clears them (it reads a missing field as "unchanged").
+    partOfSeries: d.partOfSeries || !!d.seriesName?.trim(),
+    seriesName: d.seriesName?.trim() ?? '',
+    seriesPosition: d.seriesPosition?.trim() ?? '',
+    skipEnrichment: !!d.skipEnrichment,
     goodreadsRating: d.goodreadsRating ? parseFloat(d.goodreadsRating) : null,
     publisher: d.publisher || null,
     yearPublished: toIntOrNull(d.yearPublished),
@@ -325,6 +346,7 @@ export function buildSeriesPayload(d) {
     ...typedBase(d, 'Podcast'),
     publisher: d.publisher || null,
     rssFeedUrl: d.rssFeedUrl?.trim() || null,
+    skipEnrichment: !!d.skipEnrichment,
   };
 }
 
@@ -340,6 +362,7 @@ export function buildMoviePayload(d) {
     homepage: d.homepage || null,
     originalLanguage: d.originalLanguage || null,
     originalTitle: d.originalTitle || null,
+    skipEnrichment: !!d.skipEnrichment,
   };
 }
 
@@ -357,6 +380,7 @@ export function buildTvShowPayload(d) {
     homepage: d.homepage || null,
     originalLanguage: d.originalLanguage || null,
     originalName: d.originalName || null,
+    skipEnrichment: !!d.skipEnrichment,
   };
 }
 
@@ -367,6 +391,7 @@ export function buildVideoPayload(d) {
     platform: d.platform || 'YouTube',
     lengthInSeconds: d.lengthInSeconds ? parseInt(d.lengthInSeconds, 10) : 0,
     externalId: d.externalId || null,
+    skipEnrichment: !!d.skipEnrichment,
   };
 }
 
@@ -379,5 +404,6 @@ export function buildWebsitePayload(d) {
     rssFeedUrl: d.rssFeedUrl?.trim() || null,
     author: d.author?.trim() || null,
     publication: d.publication?.trim() || null,
+    skipEnrichment: !!d.skipEnrichment,
   };
 }
