@@ -43,6 +43,12 @@ namespace MyMediaVerse.DTOs
         
         [JsonPropertyName("partOfSeries")]
         public bool PartOfSeries { get; set; }
+
+        [JsonPropertyName("seriesName")]
+        public string? SeriesName { get; set; }
+
+        [JsonPropertyName("seriesPosition")]
+        public string? SeriesPosition { get; set; }
         
         [JsonPropertyName("rating")]
         public Rating? Rating { get; set; }

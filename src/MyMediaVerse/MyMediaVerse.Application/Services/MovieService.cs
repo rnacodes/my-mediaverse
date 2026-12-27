@@ -196,6 +196,7 @@ namespace MyMediaVerse.Application.Services
                 movie.Description = dto.Description;
                 movie.RelatedNotes = StoredValue.UnlessProvided(dto.RelatedNotes, movie.RelatedNotes);
                 movie.Thumbnail = dto.Thumbnail;
+                movie.ApplySkipEnrichmentChoice(dto.SkipEnrichment);
                 movie.Director = dto.Director;
                 movie.Cast = dto.Cast;
                 movie.ReleaseYear = dto.ReleaseYear;

@@ -32,6 +32,7 @@ import {
 } from '@/features/media/form/schema';
 import CommonFields from '@/features/media/form/CommonFields';
 import TypeSpecificFields from '@/features/media/form/TypeSpecificFields';
+import SkipEnrichmentField from '@/features/media/form/SkipEnrichmentField';
 import ManagedBySourceFields from '@/features/media/form/ManagedBySourceFields';
 import LinkNotesDialog from './LinkNotesDialog';
 import AddToMixlistDialog from './AddToMixlistDialog';
@@ -243,6 +244,7 @@ function EditMediaForm() {
                 {/* Shared common + type-specific fields (media type locked) */}
                 <CommonFields lockMediaType lockedFields={lockedFieldsByType[mediaItem?.mediaType] ?? []} />
                 <TypeSpecificFields editing />
+                <SkipEnrichmentField />
                 <ManagedBySourceFields mediaItem={mediaItem} lastSyncedAt={lastSyncedAt} />
 
                 {/* Mixlists */}

@@ -217,12 +217,18 @@ namespace MyMediaVerse.Application.Services
 
         private Book CreateBookFromRecord(GoodreadsCsvImportDto record)
         {
+            // Goodreads writes the series into the title: "Naked in Death (In Death, #1)". The
+            // series goes into its own fields and the title is stored without the suffix.
+            var series = BookSeriesParser.Parse(record.Title);
+
             var book = new Book
             {
-                Title = record.Title.Trim(),
+                Title = series?.TitleWithoutSeries ?? record.Title.Trim(),
                 Author = CollapseSpaces(record.Author),
                 MediaType = MediaType.Book,
-                PartOfSeries = BookSeriesParser.Parse(record.Title) != null,
+                PartOfSeries = series != null,
+                SeriesName = series?.SeriesName,
+                SeriesPosition = series?.Position,
                 GoodreadsBookId = record.GoodreadsBookId,
                 ISBN = NormalizeIsbn(record),
                 Status = MapShelfToStatus(record.Shelves),
@@ -267,9 +273,25 @@ namespace MyMediaVerse.Application.Services
             // Everything else: fill-only (set only when the existing value is null/empty). Format is
             // a non-nullable enum with no gap sentinel, so it is intentionally left untouched here.
             book.GoodreadsBookId ??= record.GoodreadsBookId;
-            if (!book.PartOfSeries && BookSeriesParser.Parse(record.Title) != null)
+            // Empty series fields are filled. The series suffix is taken off the stored title
+            // only while that title is still the one Goodreads exported, so a title edited in
+            // the app is kept.
+            var series = BookSeriesParser.Parse(record.Title);
+            if (series != null)
             {
                 book.PartOfSeries = true;
+                if (string.Equals(book.Title.Trim(), record.Title.Trim(), StringComparison.Ordinal))
+                {
+                    book.Title = series.TitleWithoutSeries;
+                }
+                if (string.IsNullOrWhiteSpace(book.SeriesName))
+                {
+                    book.SeriesName = series.SeriesName;
+                    if (string.IsNullOrWhiteSpace(book.SeriesPosition))
+                    {
+                        book.SeriesPosition = series.Position;
+                    }
+                }
             }
             if (string.IsNullOrWhiteSpace(book.ISBN))
             {
@@ -399,8 +421,10 @@ namespace MyMediaVerse.Application.Services
         private static string CollapseSpaces(string value) =>
             string.Join(' ', value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
 
+        // The series suffix is left out of the key, so an export row ("Title (Series, #1)")
+        // finds the book stored under its plain title.
         private static string BuildTitleAuthorKey(string title, string author) =>
-            $"{title.Trim().ToLowerInvariant()}|{BookAuthors.Primary(author).ToLowerInvariant()}";
+            $"{(BookSeriesParser.Parse(title)?.TitleWithoutSeries ?? title).Trim().ToLowerInvariant()}|{BookAuthors.Primary(author).ToLowerInvariant()}";
 
         /// <summary>
         /// In-memory dedup lookup for a single import run: existing (and newly created) books keyed

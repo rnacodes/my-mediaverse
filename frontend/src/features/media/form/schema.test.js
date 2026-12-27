@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   buildVideoPayload, buildEpisodePayload, buildSeriesPayload,
-  buildMoviePayload, buildTvShowPayload, buildBookPayload, buildWebsitePayload,
+  buildMoviePayload, buildTvShowPayload, buildBookPayload, buildWebsitePayload, supportsSkipEnrichment,
   buildMediaPayload, mapMediaItemToFormValues,
 } from './schema';
 
@@ -115,6 +115,39 @@ describe('buildBookPayload', () => {
       mediaType: 'Book', author: 'Au',
       publisher: 'Pub', yearPublished: 2014, dateRead: '2020-01-01', myReview: 'great',
     });
+  });
+});
+
+describe('series and skip-enrichment fields', () => {
+  it('sends the series, marks the book as part of a series, and sends the skip flag', () => {
+    const payload = buildBookPayload({
+      title: 'The Golem\'s Eye', author: 'Jonathan Stroud',
+      partOfSeries: false, seriesName: ' Bartimaeus ', seriesPosition: '2', skipEnrichment: true,
+    });
+    expect(payload).toMatchObject({
+      partOfSeries: true, seriesName: 'Bartimaeus', seriesPosition: '2', skipEnrichment: true,
+    });
+  });
+
+  it('sends blank series fields as empty text so the stored series is cleared', () => {
+    const payload = buildBookPayload({ title: 'B', author: 'Au', partOfSeries: false, seriesName: '', seriesPosition: '' });
+    expect(payload).toMatchObject({ partOfSeries: false, seriesName: '', seriesPosition: '', skipEnrichment: false });
+  });
+
+  it('prefills the series and the skip flag from a stored book', () => {
+    const values = mapMediaItemToFormValues({
+      mediaType: 'Book', title: 'The Golem\'s Eye', author: 'Jonathan Stroud',
+      seriesName: 'Bartimaeus', seriesPosition: '2', skipEnrichment: true,
+    });
+    expect(values).toMatchObject({ seriesName: 'Bartimaeus', seriesPosition: '2', skipEnrichment: true });
+  });
+
+  it('offers the skip checkbox for enriched types only', () => {
+    expect(supportsSkipEnrichment('Book')).toBe(true);
+    expect(supportsSkipEnrichment('Channel')).toBe(true);
+    expect(supportsSkipEnrichment('Podcast', 'Series')).toBe(true);
+    expect(supportsSkipEnrichment('Podcast', 'Episode')).toBe(false);
+    expect(supportsSkipEnrichment('Article')).toBe(false);
   });
 });
 

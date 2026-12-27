@@ -78,6 +78,15 @@ namespace MyMediaVerse.DTOs
         
         [JsonPropertyName("partOfSeries")]
         public bool PartOfSeries { get; set; } = false;
+
+        [StringLength(500)]
+        [JsonPropertyName("seriesName")]
+        public string? SeriesName { get; set; }
+
+        /// <summary>Position in the series as text: "2", "0.5" or a range such as "1-2".</summary>
+        [StringLength(50)]
+        [JsonPropertyName("seriesPosition")]
+        public string? SeriesPosition { get; set; }
         
         [Range(1, 5)]
         [JsonPropertyName("goodreadsRating")]
@@ -106,5 +115,11 @@ namespace MyMediaVerse.DTOs
 
         [JsonPropertyName("goodreadsTags")]
         public List<string> GoodreadsTags { get; set; } = new();
+
+        /// <summary>
+        /// Leaves the item out of scheduled enrichment runs. Null keeps the stored value.
+        /// </summary>
+        [JsonPropertyName("skipEnrichment")]
+        public bool? SkipEnrichment { get; set; }
     }
 }

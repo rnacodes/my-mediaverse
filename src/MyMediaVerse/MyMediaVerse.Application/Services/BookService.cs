@@ -156,7 +156,10 @@ namespace MyMediaVerse.Application.Services
                     GoogleVolumeId = effectiveIdentity.GoogleVolumeId,
                     OpenLibraryKey = effectiveIdentity.OpenLibraryKey,
                     Format = dto.Format,
-                    PartOfSeries = dto.PartOfSeries,
+                    PartOfSeries = dto.PartOfSeries || !string.IsNullOrWhiteSpace(dto.SeriesName),
+                    SeriesName = TrimToNull(dto.SeriesName),
+                    SeriesPosition = TrimToNull(dto.SeriesPosition),
+                    SkipEnrichment = dto.SkipEnrichment ?? false,
                     GoodreadsRating = dto.GoodreadsRating,
                     AverageRating = dto.AverageRating,
                     Publisher = dto.Publisher,
@@ -223,7 +226,12 @@ namespace MyMediaVerse.Application.Services
                 book.ISBN = IsbnNormalizer.Normalize(dto.ISBN) ?? dto.ISBN;
                 book.ASIN = dto.ASIN;
                 book.Format = dto.Format;
-                book.PartOfSeries = dto.PartOfSeries;
+                // A named series always counts as part of a series.
+                // Null means the request did not carry the field; an empty value clears it.
+                if (dto.SeriesName != null) book.SeriesName = TrimToNull(dto.SeriesName);
+                if (dto.SeriesPosition != null) book.SeriesPosition = TrimToNull(dto.SeriesPosition);
+                book.PartOfSeries = dto.PartOfSeries || book.SeriesName != null;
+                book.ApplySkipEnrichmentChoice(dto.SkipEnrichment);
                 book.GoodreadsRating = dto.GoodreadsRating;
                 book.AverageRating = StoredValue.UnlessProvided(dto.AverageRating, book.AverageRating);
                 book.Publisher = dto.Publisher;
@@ -344,5 +352,8 @@ namespace MyMediaVerse.Application.Services
                 }
             }
         }
+
+        private static string? TrimToNull(string? value) =>
+            string.IsNullOrWhiteSpace(value) ? null : value.Trim();
     }
 }

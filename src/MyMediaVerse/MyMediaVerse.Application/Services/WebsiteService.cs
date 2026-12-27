@@ -139,6 +139,7 @@ namespace MyMediaVerse.Application.Services
             website.UrlKey = key;
             website.Domain = UrlNormalizer.ExtractDomain(link);
             website.Thumbnail = dto.Thumbnail;
+            website.ApplySkipEnrichmentChoice(dto.SkipEnrichment);
             website.RssFeedUrl = dto.RssFeedUrl;
             website.Notes = dto.Notes;
             website.Author = dto.Author;

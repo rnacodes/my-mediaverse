@@ -15,6 +15,9 @@ namespace MyMediaVerse.DTOs
         public string? Link { get; set; }
         [JsonPropertyName("notes")]
         public string? Notes { get; set; }
+        /// <summary>True when scheduled enrichment runs leave this item out.</summary>
+        [JsonPropertyName("skipEnrichment")]
+        public bool SkipEnrichment { get; set; }
         [JsonPropertyName("dateAdded")]
         public DateTime DateAdded { get; set; }
         [JsonPropertyName("status")]

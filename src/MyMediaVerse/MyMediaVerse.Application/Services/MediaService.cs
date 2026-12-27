@@ -82,6 +82,7 @@ namespace MyMediaVerse.Application.Services
             existingItem.Description = dto.Description;
             existingItem.RelatedNotes = StoredValue.UnlessProvided(dto.RelatedNotes, existingItem.RelatedNotes);
             existingItem.Thumbnail = dto.Thumbnail;
+            existingItem.ApplySkipEnrichmentChoice(dto.SkipEnrichment);
 
             existingItem.Topics.Clear();
             existingItem.Genres.Clear();
@@ -330,6 +331,7 @@ namespace MyMediaVerse.Application.Services
                 Description = item.Description,
                 RelatedNotes = item.RelatedNotes,
                 Thumbnail = item.Thumbnail,
+                SkipEnrichment = item.SkipEnrichment,
                 Topics = item.Topics?.Select(t => t.Name).ToArray() ?? Array.Empty<string>(),
                 Genres = item.Genres?.Select(g => g.Name).ToArray() ?? Array.Empty<string>(),
                 MixlistIds = item.Mixlists?.Select(m => m.Id).ToArray() ?? Array.Empty<Guid>()

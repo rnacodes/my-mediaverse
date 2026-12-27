@@ -54,6 +54,12 @@ namespace MyMediaVerse.DTOs
         [StringLength(2000)]
         [JsonPropertyName("thumbnail")]
         public string? Thumbnail { get; set; }
+
+        /// <summary>
+        /// Leaves the item out of scheduled enrichment runs. Null keeps the stored value.
+        /// </summary>
+        [JsonPropertyName("skipEnrichment")]
+        public bool? SkipEnrichment { get; set; }
     }
 }
 

@@ -99,6 +99,24 @@ function BookFields() {
       />
 
       <ControlledTextField
+        name="seriesName"
+        label="Series Name"
+        placeholder="e.g., Bartimaeus"
+        variant="outlined"
+        fullWidth
+        margin="normal"
+      />
+
+      <ControlledTextField
+        name="seriesPosition"
+        label="Position in Series"
+        placeholder="e.g., 2, 0.5 or 1-2"
+        variant="outlined"
+        fullWidth
+        margin="normal"
+      />
+
+      <ControlledTextField
         name="myReview"
         label="My Review"
         placeholder="Your review or thoughts..."

@@ -297,6 +297,57 @@ namespace MyMediaVerse.UnitTests.Application
         }
 
         [Fact]
+        public async Task UpdateBookAsync_SavesTheSeries_AndMarksTheBookAsPartOfASeries()
+        {
+            var existingBook = TestDataFactory.CreateBook("The Golem's Eye", "Jonathan Stroud");
+            Context.Books.Add(existingBook);
+            await Context.SaveChangesAsync();
+
+            var dto = TestDataFactory.CreateBookDto("The Golem's Eye", "Jonathan Stroud");
+            dto.SeriesName = "  Bartimaeus ";
+            dto.SeriesPosition = "2";
+
+            await _bookService.UpdateBookAsync(existingBook.Id, dto);
+
+            Context.ChangeTracker.Clear();
+            var updated = await Context.Books.FindAsync(existingBook.Id);
+            updated!.SeriesName.Should().Be("Bartimaeus");
+            updated.SeriesPosition.Should().Be("2");
+            updated.PartOfSeries.Should().BeTrue();
+        }
+
+        [Fact]
+        public async Task UpdateBookAsync_KeepsTheSeriesAndSkipFlagWhenTheRequestLeavesThemOut_AndClearsAnEmptySeries()
+        {
+            var existingBook = TestDataFactory.CreateBook("The Golem's Eye", "Jonathan Stroud");
+            existingBook.SeriesName = "Bartimaeus";
+            existingBook.SeriesPosition = "2";
+            existingBook.SkipEnrichment = true;
+            Context.Books.Add(existingBook);
+            await Context.SaveChangesAsync();
+
+            var dto = TestDataFactory.CreateBookDto("The Golem's Eye", "Jonathan Stroud");
+            await _bookService.UpdateBookAsync(existingBook.Id, dto);
+
+            Context.ChangeTracker.Clear();
+            var kept = await Context.Books.FindAsync(existingBook.Id);
+            kept!.SeriesName.Should().Be("Bartimaeus");
+            kept.SeriesPosition.Should().Be("2");
+            kept.SkipEnrichment.Should().BeTrue();
+
+            dto.SeriesName = "";
+            dto.SeriesPosition = "";
+            dto.SkipEnrichment = false;
+            await _bookService.UpdateBookAsync(existingBook.Id, dto);
+
+            Context.ChangeTracker.Clear();
+            var cleared = await Context.Books.FindAsync(existingBook.Id);
+            cleared!.SeriesName.Should().BeNull();
+            cleared.SeriesPosition.Should().BeNull();
+            cleared.SkipEnrichment.Should().BeFalse();
+        }
+
+        [Fact]
         public async Task UpdateBookAsync_ShouldMapExtendedFields()
         {
             // Arrange

@@ -37,6 +37,8 @@ namespace MyMediaVerse.Application.Services
                 ASIN = book.ASIN,
                 Format = book.Format,
                 PartOfSeries = book.PartOfSeries,
+                SeriesName = book.SeriesName,
+                SeriesPosition = book.SeriesPosition,
                 Rating = book.Rating,
                 OwnershipStatus = book.OwnershipStatus,
                 DateCompleted = book.DateCompleted,

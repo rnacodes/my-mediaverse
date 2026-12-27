@@ -192,6 +192,7 @@ namespace MyMediaVerse.Application.Services
                 video.Description = dto.Description;
                 video.RelatedNotes = StoredValue.UnlessProvided(dto.RelatedNotes, video.RelatedNotes);
                 video.Thumbnail = dto.Thumbnail;
+                video.ApplySkipEnrichmentChoice(dto.SkipEnrichment);
                 video.Platform = dto.Platform;
                 // The edit form does not send the channel, so a missing one means "unchanged".
                 video.ChannelId = StoredValue.UnlessProvided(dto.ChannelId, video.ChannelId);

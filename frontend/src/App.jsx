@@ -58,6 +58,7 @@ const PrivacyPage = lazy(() => import('./features/legal/pages/PrivacyPage'));
 const ImportMixlistPage = lazy(() => import('./features/imports/pages/ImportMixlistPage'));
 const TypesenseAdminPage = lazy(() => import('./features/admin/pages/TypesenseAdminPage'));
 const BackgroundJobsPage = lazy(() => import('./features/admin/pages/BackgroundJobsPage'));
+const EnrichmentAdminPage = lazy(() => import('./features/admin/pages/EnrichmentAdminPage'));
 
 function RouteErrorFallback({ error, resetErrorBoundary }) {
   return (
@@ -189,6 +190,9 @@ function RoutedContent() {
             } />
             <Route path="/background-jobs" element={
               <ConditionalProtectedRoute><DemoRestrictedRoute><BackgroundJobsPage /></DemoRestrictedRoute></ConditionalProtectedRoute>
+            } />
+            <Route path="/admin/enrichment" element={
+              <ConditionalProtectedRoute><DemoRestrictedRoute><EnrichmentAdminPage /></DemoRestrictedRoute></ConditionalProtectedRoute>
             } />
             <Route path="/note/:id" element={
               <ConditionalProtectedRoute><NoteProfilePage /></ConditionalProtectedRoute>

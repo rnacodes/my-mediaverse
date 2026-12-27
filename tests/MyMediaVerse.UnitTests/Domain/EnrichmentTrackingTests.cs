@@ -85,5 +85,43 @@ namespace MyMediaVerse.UnitTests.Domain
 
             note.EnrichmentOutcomeReason.Should().HaveLength(EnrichmentTracking.ReasonMaxLength);
         }
+
+        [Fact]
+        public void ApplySkipEnrichmentChoice_Null_LeavesTheItemAsItIs()
+        {
+            var book = TestDataFactory.CreateBook("Any Book", "Any Author");
+            book.SkipEnrichment = true;
+            book.EnrichmentNotFoundCount = 3;
+
+            book.ApplySkipEnrichmentChoice(null);
+
+            book.SkipEnrichment.Should().BeTrue();
+            book.EnrichmentNotFoundCount.Should().Be(3);
+        }
+
+        [Fact]
+        public void ApplySkipEnrichmentChoice_TurningTheFlagOff_ClearsTheMissCount()
+        {
+            var book = TestDataFactory.CreateBook("Any Book", "Any Author");
+            book.SkipEnrichment = true;
+            book.EnrichmentNotFoundCount = 3;
+
+            book.ApplySkipEnrichmentChoice(false);
+
+            book.SkipEnrichment.Should().BeFalse();
+            book.EnrichmentNotFoundCount.Should().Be(0);
+        }
+
+        [Fact]
+        public void ApplySkipEnrichmentChoice_TurningTheFlagOn_KeepsTheMissCount()
+        {
+            var book = TestDataFactory.CreateBook("Any Book", "Any Author");
+            book.EnrichmentNotFoundCount = 1;
+
+            book.ApplySkipEnrichmentChoice(true);
+
+            book.SkipEnrichment.Should().BeTrue();
+            book.EnrichmentNotFoundCount.Should().Be(1);
+        }
     }
 }
