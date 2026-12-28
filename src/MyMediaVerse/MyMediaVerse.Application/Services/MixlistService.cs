@@ -4,6 +4,7 @@ using CsvHelper;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using MyMediaVerse.Application.Interfaces;
+using MyMediaVerse.Application.Utilities;
 using MyMediaVerse.Domain.Entities;
 using MyMediaVerse.DTOs;
 using MyMediaVerse.Shared.Interfaces;
@@ -14,16 +15,38 @@ namespace MyMediaVerse.Application.Services
     {
         private readonly IApplicationDbContext _context;
         private readonly IThumbnailStorageService _thumbnailStorage;
+        private readonly ITypesenseService _typesenseService;
         private readonly ILogger<MixlistService> _logger;
 
         public MixlistService(
             IApplicationDbContext context,
             IThumbnailStorageService thumbnailStorage,
+            ITypesenseService typesenseService,
             ILogger<MixlistService> logger)
         {
             _context = context;
             _thumbnailStorage = thumbnailStorage;
+            _typesenseService = typesenseService;
             _logger = logger;
+        }
+
+        /// <summary>
+        /// Updates the mixlist's search document right after a change, so a new or edited
+        /// mixlist is searchable without waiting for the nightly reindex. Best effort: the
+        /// change is already saved, so a search failure is logged and never fails the request.
+        /// </summary>
+        private async Task TryReindexAsync(Guid mixlistId)
+        {
+            try
+            {
+                await _typesenseService.ReindexMixlistByIdAsync(mixlistId);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex,
+                    "Failed to update mixlist {Id} in the search index; the next reindex will correct it",
+                    mixlistId);
+            }
         }
 
         public async Task<IReadOnlyList<MixlistResponseDto>> GetAllMixlistsAsync()
@@ -142,6 +165,8 @@ namespace MyMediaVerse.Application.Services
             var genreNames = await AddGenresAsync(mixlist, dto.Genres);
             await _context.SaveChangesAsync();
 
+            await TryReindexAsync(mixlist.Id);
+
             return new MixlistResponseDto
             {
                 Id = mixlist.Id,
@@ -205,6 +230,8 @@ namespace MyMediaVerse.Application.Services
             mixlist!.MediaItems.Add(mediaItem!);
             await _context.SaveChangesAsync();
 
+            await TryReindexAsync(mixlistId);
+
             return result;
         }
 
@@ -245,6 +272,8 @@ namespace MyMediaVerse.Application.Services
 
             mixlist.MediaItems.Remove(mixlist.MediaItems.First());
             await _context.SaveChangesAsync();
+
+            await TryReindexAsync(mixlistId);
 
             return result;
         }
@@ -292,6 +321,8 @@ namespace MyMediaVerse.Application.Services
 
             await _context.SaveChangesAsync();
 
+            await TryReindexAsync(mixlist.Id);
+
             return new MixlistResponseDto
             {
                 Id = mixlist.Id,
@@ -333,6 +364,9 @@ namespace MyMediaVerse.Application.Services
 
             _context.Remove(mixlist);
             await _context.SaveChangesAsync();
+
+            await SearchIndexCleanup.TryDeleteAsync(
+                () => _typesenseService.DeleteMixlistAsync(id), _logger, "mixlist", id);
 
             return true;
         }
@@ -474,6 +508,8 @@ namespace MyMediaVerse.Application.Services
                         }
                         await _context.SaveChangesAsync();
                     }
+
+                    await TryReindexAsync(mixlist.Id);
 
                     result.ImportedMixlists.Add(new
                     {
