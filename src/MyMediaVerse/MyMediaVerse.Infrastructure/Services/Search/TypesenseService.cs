@@ -1331,6 +1331,9 @@ namespace MyMediaVerse.Infrastructure.Services.Search
 
                 // Fetch all mixlists with their media items and related data
                 var mixlists = await _context.Mixlists
+                    .AsSplitQuery()
+                    .Include(m => m.Topics)
+                    .Include(m => m.Genres)
                     .Include(m => m.MediaItems)
                         .ThenInclude(mi => mi.Topics)
                     .Include(m => m.MediaItems)
@@ -1343,14 +1346,8 @@ namespace MyMediaVerse.Infrastructure.Services.Search
                 foreach (var mixlist in mixlists)
                 {
                     var mediaItemTitles = mixlist.MediaItems.Select(mi => mi.Title).ToList();
-                    var topics = mixlist.MediaItems
-                        .SelectMany(mi => mi.Topics.Select(t => t.Name))
-                        .Distinct()
-                        .ToList();
-                    var genres = mixlist.MediaItems
-                        .SelectMany(mi => mi.Genres.Select(g => g.Name))
-                        .Distinct()
-                        .ToList();
+                    var topics = MixlistSearchTags.Topics(mixlist);
+                    var genres = MixlistSearchTags.Genres(mixlist);
 
                     var document = new MixlistDocument
                     {
@@ -1420,6 +1417,9 @@ namespace MyMediaVerse.Infrastructure.Services.Search
         public async Task<bool> ReindexMixlistByIdAsync(Guid id)
         {
             var mixlist = await _context.Mixlists
+                .AsSplitQuery()
+                .Include(m => m.Topics)
+                .Include(m => m.Genres)
                 .Include(m => m.MediaItems)
                     .ThenInclude(mi => mi.Topics)
                 .Include(m => m.MediaItems)
@@ -1434,14 +1434,8 @@ namespace MyMediaVerse.Infrastructure.Services.Search
             }
 
             var mediaItemTitles = mixlist.MediaItems.Select(mi => mi.Title).ToList();
-            var topics = mixlist.MediaItems
-                .SelectMany(mi => mi.Topics.Select(t => t.Name))
-                .Distinct()
-                .ToList();
-            var genres = mixlist.MediaItems
-                .SelectMany(mi => mi.Genres.Select(g => g.Name))
-                .Distinct()
-                .ToList();
+            var topics = MixlistSearchTags.Topics(mixlist);
+            var genres = MixlistSearchTags.Genres(mixlist);
 
             await IndexMixlistAsync(
                 mixlist.Id,
