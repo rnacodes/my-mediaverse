@@ -12,6 +12,9 @@ namespace MyMediaVerse.Application.Services
     {
         private const int MaxExportPages = 100;
 
+        /// <summary>Stored on a stub book that a Kindle clippings upload created because nothing matched.</summary>
+        public const string ClippingsStubReviewReason = "Created from a Kindle clippings upload that matched no book or article";
+
         private readonly IApplicationDbContext _context;
         private readonly IReadwiseApiClient _readwiseClient;
         private readonly ITypesenseService _typesenseService;
@@ -780,6 +783,7 @@ namespace MyMediaVerse.Application.Services
 
             if (isClippings)
             {
+                stub.MarkNeedsReview(ClippingsStubReviewReason);
                 result.StubBooksForReview.Add(new StubBookForReviewDto
                 {
                     Id = stub.Id,

@@ -5,7 +5,9 @@ import {
   FormControl, InputLabel, Select, MenuItem,
   Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TablePagination,
 } from '@mui/material';
-import { useEnrichmentAttentionList, useSetEnrichmentSkip } from '@/hooks/useEnrichmentAttention';
+import {
+  useEnrichmentAttentionList, useSetEnrichmentSkip, useMarkEnrichmentReviewed,
+} from '@/hooks/useEnrichmentAttention';
 import { useDemoWriteBlocked } from '@/features/demo/useDemoWriteBlocked';
 
 const OUTCOME_LABELS = {
@@ -14,6 +16,7 @@ const OUTCOME_LABELS = {
   Failed: { label: 'Failed', color: 'error' },
   Enriched: { label: 'Enriched', color: 'success' },
   Skipped: { label: 'Nothing to do', color: 'default' },
+  NeedsReview: { label: 'Needs review', color: 'secondary' },
 };
 
 const formatDate = (value) => (value ? new Date(value).toLocaleDateString() : 'Never');
@@ -31,12 +34,14 @@ function EnrichmentAdminPage() {
 
   const listQuery = useEnrichmentAttentionList({ type, reason, page: page + 1, pageSize });
   const skipMutation = useSetEnrichmentSkip();
+  const reviewedMutation = useMarkEnrichmentReviewed();
   const demoWriteBlocked = useDemoWriteBlocked();
 
   const data = listQuery.data;
   const items = data?.items ?? [];
   const loadError = errMsg(listQuery.error, 'Failed to load the list');
-  const skipError = errMsg(skipMutation.error, 'Failed to update the item');
+  const skipError = errMsg(skipMutation.error, 'Failed to update the item')
+    ?? errMsg(reviewedMutation.error, 'Failed to mark the item as reviewed');
 
   // A filter change starts again from the first page.
   const changeType = (value) => { setType(value); setPage(0); };
@@ -53,8 +58,8 @@ function EnrichmentAdminPage() {
           Needs attention
         </Typography>
         <Typography variant="body2" sx={{ mb: 2 }}>
-          Items whose latest lookup found nothing, found too little or failed, and items set to be
-          skipped. Each row shows the latest attempt only.
+          Items whose latest lookup found nothing, found too little or failed, items waiting for
+          review, and items set to be skipped. Each row shows the latest attempt only.
         </Typography>
 
         <Box sx={{ display: 'flex', gap: 2, flexWrap: 'wrap', mb: 2 }}>
@@ -119,6 +124,7 @@ function EnrichmentAdminPage() {
                   {items.map((item) => {
                     const outcome = OUTCOME_LABELS[item.outcome];
                     const saving = skipMutation.isPending && skipMutation.variables?.id === item.id;
+                    const markingReviewed = reviewedMutation.isPending && reviewedMutation.variables?.id === item.id;
                     return (
                       <TableRow key={item.id} hover>
                         <TableCell>
@@ -136,6 +142,17 @@ function EnrichmentAdminPage() {
                         <TableCell align="right">{item.notFoundCount}</TableCell>
                         <TableCell>
                           <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
+                            {item.outcome === 'NeedsReview' && (
+                              <Button
+                                size="small"
+                                variant="contained"
+                                disabled={markingReviewed || demoWriteBlocked}
+                                onClick={() => reviewedMutation.mutate({ id: item.id })}
+                                aria-label={`Mark ${item.title} as reviewed`}
+                              >
+                                Mark as reviewed
+                              </Button>
+                            )}
                             <Button
                               size="small"
                               variant="outlined"

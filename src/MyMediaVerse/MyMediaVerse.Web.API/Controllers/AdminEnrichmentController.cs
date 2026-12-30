@@ -23,7 +23,7 @@ namespace MyMediaVerse.Web.API.Controllers
 
         /// <summary>
         /// Lists items whose latest enrichment attempt found nothing, found too little or failed,
-        /// plus items set to be skipped. Most recent attempt first.
+        /// plus items waiting for review and items set to be skipped. Most recent attempt first.
         /// </summary>
         /// <param name="type">A media type name or "Note". Omit for every type.</param>
         /// <param name="reason">The exact reason text. Omit for every reason.</param>
@@ -66,6 +66,30 @@ namespace MyMediaVerse.Web.API.Controllers
             {
                 _logger.LogError(ex, "Error setting the skip flag on {Id}", id);
                 return StatusCode(500, new { error = "Failed to update the skip flag" });
+            }
+        }
+
+        /// <summary>
+        /// Clears the "needs review" mark on a media item or note, so scheduled runs enrich it
+        /// as normal. An item that is not marked for review is returned unchanged.
+        /// </summary>
+        [HttpPut("attention/{id}/reviewed")]
+        public async Task<ActionResult<EnrichmentAttentionItemDto>> MarkReviewed(Guid id)
+        {
+            try
+            {
+                var item = await _attentionService.MarkReviewedAsync(id);
+                if (item == null)
+                {
+                    return NotFound(new { error = $"No media item or note has the id {id}" });
+                }
+
+                return Ok(item);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error marking {Id} as reviewed", id);
+                return StatusCode(500, new { error = "Failed to mark the item as reviewed" });
             }
         }
     }

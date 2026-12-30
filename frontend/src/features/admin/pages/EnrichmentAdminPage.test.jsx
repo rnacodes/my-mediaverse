@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { http, HttpResponse } from 'msw';
-import { renderWithProviders, screen, within } from '@/test/test-utils';
+import { renderWithProviders, screen, within, waitFor } from '@/test/test-utils';
 import { server } from '@/test/mocks/server';
 import { API_BASE } from '@/test/mocks/handlers';
 import EnrichmentAdminPage from './EnrichmentAdminPage';
@@ -91,6 +91,36 @@ describe('EnrichmentAdminPage', () => {
 
     expect(await screen.findByRole('button', { name: 'Stop skipping Missing Book' })).toBeInTheDocument();
     expect(sentBody).toEqual({ skip: true });
+  });
+
+  it('shows a "Needs review" book with a button that marks it as reviewed', async () => {
+    const stub = {
+      id: 'book-2', type: 'Book', title: 'Clippings Stub', outcome: 'NeedsReview',
+      reason: 'Created from a Kindle clippings upload that matched no book or article',
+      lastAttemptAt: '2026-12-29T00:00:00Z', notFoundCount: 0, skipEnrichment: false,
+    };
+    let reviewed = false;
+    server.use(
+      http.get(`${API_BASE}/admin/enrichment/attention`, () =>
+        HttpResponse.json(listBody(reviewed ? [book] : [stub, book]))),
+      http.put(`${API_BASE}/admin/enrichment/attention/book-2/reviewed`, () => {
+        reviewed = true;
+        return HttpResponse.json({ ...stub, outcome: null, reason: null, lastAttemptAt: null });
+      }),
+    );
+
+    const { user } = renderWithProviders(<EnrichmentAdminPage />, { route: '/admin/enrichment' });
+
+    const row = (await screen.findByText('Clippings Stub')).closest('tr');
+    expect(within(row).getByText('Needs review')).toBeInTheDocument();
+    // Only the row that waits for review gets the button.
+    expect(screen.getAllByRole('button', { name: /as reviewed$/ })).toHaveLength(1);
+
+    await user.click(within(row).getByRole('button', { name: 'Mark Clippings Stub as reviewed' }));
+
+    await waitFor(() => expect(screen.queryByText('Clippings Stub')).not.toBeInTheDocument());
+    expect(reviewed).toBe(true);
+    expect(screen.getByText('Missing Book')).toBeInTheDocument();
   });
 
   it('says so when nothing needs attention', async () => {
