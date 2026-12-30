@@ -19,7 +19,14 @@ namespace MyMediaVerse.Domain.Entities
         Failed = 3,
 
         /// <summary>Nothing was attempted because the item has nothing to look up with.</summary>
-        Skipped = 4
+        Skipped = 4,
+
+        /// <summary>
+        /// Nothing was attempted: the item was created by an import that could not match it to
+        /// anything, and waits for a person to look at it. Scheduled runs leave it alone until
+        /// it is marked as reviewed.
+        /// </summary>
+        NeedsReview = 5
     }
 
     /// <summary>
@@ -81,6 +88,32 @@ namespace MyMediaVerse.Domain.Entities
                     item.EnrichmentNotFoundCount = 0;
                     break;
             }
+        }
+
+        /// <summary>
+        /// Marks an item for a person to look at. Scheduled enrichment leaves it out until
+        /// <see cref="ClearNeedsReview"/> is called or the item is enriched by hand.
+        /// </summary>
+        public static void MarkNeedsReview(this IEnrichmentTracked item, string reason, DateTime? markedAt = null)
+        {
+            item.EnrichmentOutcome = EnrichmentOutcome.NeedsReview;
+            item.EnrichmentOutcomeReason = Shorten(reason);
+            item.LastEnrichmentAttemptAt = markedAt ?? DateTime.UtcNow;
+        }
+
+        /// <summary>
+        /// Removes the review mark, leaving the item as if it had never been attempted, so the
+        /// next scheduled run picks it up. Does nothing, and returns false, when the item is
+        /// not marked for review.
+        /// </summary>
+        public static bool ClearNeedsReview(this IEnrichmentTracked item)
+        {
+            if (item.EnrichmentOutcome != EnrichmentOutcome.NeedsReview) return false;
+
+            item.EnrichmentOutcome = null;
+            item.EnrichmentOutcomeReason = null;
+            item.LastEnrichmentAttemptAt = null;
+            return true;
         }
 
         private static string? Shorten(string? reason)

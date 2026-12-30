@@ -775,6 +775,43 @@ namespace MyMediaVerse.UnitTests.Application
         }
 
         [Fact]
+        public async Task SyncHighlights_Clippings_UnmatchedStubIsMarkedForReview_AndASecondSyncAddsNothing()
+        {
+            // Act
+            var first = await SyncSinglePageAsync(ClippingsSource(36, "A Personal Document", "Someone",
+                new ReadwiseExportHighlightDto { id = 550, text = "First" }));
+
+            // Assert — the stub carries the mark and its reason
+            var stub = await Context.Books.SingleAsync();
+            stub.EnrichmentOutcome.Should().Be(EnrichmentOutcome.NeedsReview);
+            stub.EnrichmentOutcomeReason.Should().Be(HighlightService.ClippingsStubReviewReason);
+            first.StubBooksForReview.Single().Id.Should().Be(stub.Id);
+
+            // Act — the same source arrives again with one more highlight
+            var second = await SyncSinglePageAsync(ClippingsSource(36, "A Personal Document", "Someone",
+                new ReadwiseExportHighlightDto { id = 551, text = "Second" }));
+
+            // Assert — no second stub, nothing listed again, the mark stays
+            second.StubBooksCreatedCount.Should().Be(0);
+            second.StubBooksForReview.Should().BeEmpty();
+            (await Context.Books.SingleAsync()).EnrichmentOutcome.Should().Be(EnrichmentOutcome.NeedsReview);
+            (await Context.Highlights.CountAsync(h => h.BookId == stub.Id)).Should().Be(2);
+        }
+
+        [Fact]
+        public async Task SyncHighlights_BookStubFromAnotherSource_IsNotMarkedForReview()
+        {
+            // Act — a Kindle book that is not in the library yet
+            var result = await SyncSinglePageAsync(BookSource(37, "An Ordinary Kindle Book", "Jane Writer",
+                new ReadwiseExportHighlightDto { id = 560, text = "Kindle" }));
+
+            // Assert
+            result.StubBooksCreatedCount.Should().Be(1);
+            result.StubBooksForReview.Should().BeEmpty();
+            (await Context.Books.SingleAsync()).EnrichmentOutcome.Should().BeNull();
+        }
+
+        [Fact]
         public async Task SyncHighlights_Clippings_ShortTitle_NeverMatchesAnArticle()
         {
             // Arrange — the real junk row: title "The", author "Complete"

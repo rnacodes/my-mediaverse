@@ -89,6 +89,38 @@ namespace MyMediaVerse.IntegrationTests.Api
         }
 
         [Fact]
+        public async Task MarkReviewed_ClearsTheMark_AndTheItemLeavesTheList()
+        {
+            var stub = new Book { Title = "Clippings Stub", Author = "Someone", MediaType = MediaType.Book };
+            stub.MarkNeedsReview("Created from a Kindle clippings upload that matched no book or article");
+            await TestDataSeeder.SeedAsync(_factory, async context =>
+            {
+                context.Add(stub);
+                await context.SaveChangesAsync();
+            });
+
+            var before = await _client.GetFromJsonAsync<EnrichmentAttentionListDto>("/api/admin/enrichment/attention", _jsonOptions);
+            before!.Items.Single().Outcome.Should().Be(EnrichmentOutcome.NeedsReview);
+
+            var response = await _client.PutAsync($"/api/admin/enrichment/attention/{stub.Id}/reviewed", null);
+
+            response.StatusCode.Should().Be(HttpStatusCode.OK);
+            var item = JsonSerializer.Deserialize<EnrichmentAttentionItemDto>(await response.Content.ReadAsStringAsync(), _jsonOptions);
+            item!.Outcome.Should().BeNull();
+
+            var after = await _client.GetFromJsonAsync<EnrichmentAttentionListDto>("/api/admin/enrichment/attention", _jsonOptions);
+            after!.TotalCount.Should().Be(0);
+        }
+
+        [Fact]
+        public async Task MarkReviewed_UnknownId_Returns404()
+        {
+            var response = await _client.PutAsync($"/api/admin/enrichment/attention/{Guid.NewGuid()}/reviewed", null);
+
+            response.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        }
+
+        [Fact]
         public async Task GetAttentionList_WithoutALogin_Returns401()
         {
             var response = await _factory.CreateAnonymousClient().GetAsync("/api/admin/enrichment/attention");

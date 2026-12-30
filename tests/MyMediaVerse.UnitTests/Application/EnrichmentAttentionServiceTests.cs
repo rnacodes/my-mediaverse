@@ -113,6 +113,59 @@ namespace MyMediaVerse.UnitTests.Application
         }
 
         [Fact]
+        public async Task GetAttentionListAsync_IncludesItemsWaitingForReview()
+        {
+            var stub = TestDataFactory.CreateBook("Clippings Stub", "Someone");
+            stub.MarkNeedsReview("Created from a Kindle clippings upload that matched no book or article");
+            Context.Add(stub);
+            await Context.SaveChangesAsync();
+
+            var result = await _service.GetAttentionListAsync(null, null, 1, 50);
+
+            var item = result.Items.Single();
+            item.Outcome.Should().Be(EnrichmentOutcome.NeedsReview);
+            item.Reason.Should().Be("Created from a Kindle clippings upload that matched no book or article");
+            item.LastAttemptAt.Should().NotBeNull();
+        }
+
+        [Fact]
+        public async Task MarkReviewedAsync_ClearsTheMark_AndTheItemLeavesTheList()
+        {
+            var stub = TestDataFactory.CreateBook("Clippings Stub", "Someone");
+            stub.MarkNeedsReview("Created from a Kindle clippings upload that matched no book or article");
+            Context.Add(stub);
+            await Context.SaveChangesAsync();
+
+            var item = await _service.MarkReviewedAsync(stub.Id);
+
+            item!.Outcome.Should().BeNull();
+            item.Reason.Should().BeNull();
+            item.LastAttemptAt.Should().BeNull();
+            (await _service.GetAttentionListAsync(null, null, 1, 50)).TotalCount.Should().Be(0);
+        }
+
+        [Fact]
+        public async Task MarkReviewedAsync_OnAnItemNotWaitingForReview_ChangesNothing()
+        {
+            var book = TestDataFactory.CreateBook("Missing Book", "A");
+            book.RecordEnrichmentAttempt(EnrichmentOutcome.NotFound, "No match on Google Books");
+            Context.Add(book);
+            await Context.SaveChangesAsync();
+
+            var item = await _service.MarkReviewedAsync(book.Id);
+
+            item!.Outcome.Should().Be(EnrichmentOutcome.NotFound);
+            item.Reason.Should().Be("No match on Google Books");
+            item.NotFoundCount.Should().Be(1);
+        }
+
+        [Fact]
+        public async Task MarkReviewedAsync_UnknownId_ReturnsNull()
+        {
+            (await _service.MarkReviewedAsync(Guid.NewGuid())).Should().BeNull();
+        }
+
+        [Fact]
         public async Task SetSkipAsync_UnknownId_ReturnsNull()
         {
             (await _service.SetSkipAsync(Guid.NewGuid(), true)).Should().BeNull();

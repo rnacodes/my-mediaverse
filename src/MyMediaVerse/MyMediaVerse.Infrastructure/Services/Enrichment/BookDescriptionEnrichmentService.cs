@@ -42,7 +42,7 @@ namespace MyMediaVerse.Infrastructure.Services.Enrichment
         public const int RetryAfterDays = 7;
 
         /// <summary>
-        /// Needs enrichment, is not marked to skip, and either never looked up, or last looked up
+        /// Needs enrichment, is not marked to skip or waiting for review, and either never looked up, or last looked up
         /// long enough ago to be worth another try. Without the retry window, books Google has no
         /// description for would be retried first on every run and stall the queue. A lookup that
         /// ended in an error got no answer, so it does not wait.
@@ -52,6 +52,7 @@ namespace MyMediaVerse.Infrastructure.Services.Enrichment
             var retryCutoff = now.AddDays(-RetryAfterDays);
             return books.Where(NeedsEnrichment)
                 .Where(b => !b.SkipEnrichment)
+                .Where(b => b.EnrichmentOutcome != EnrichmentOutcome.NeedsReview)
                 .Where(b => b.LastEnrichmentAttemptAt == null
                     || b.EnrichmentOutcome == EnrichmentOutcome.Failed
                     || b.LastEnrichmentAttemptAt < retryCutoff);
@@ -254,6 +255,12 @@ namespace MyMediaVerse.Infrastructure.Services.Enrichment
 
                 if (!string.IsNullOrWhiteSpace(book.Description))
                 {
+                    // Asking for a book by hand counts as reviewing it, even when there is nothing to fill.
+                    if (book.ClearNeedsReview())
+                    {
+                        await _context.SaveChangesAsync(cancellationToken);
+                    }
+
                     result.AlreadyHasDescription = true;
                     result.Description = book.Description;
                     result.Success = true;

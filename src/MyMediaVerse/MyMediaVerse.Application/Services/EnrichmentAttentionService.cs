@@ -33,7 +33,8 @@ namespace MyMediaVerse.Application.Services
                 .Where(m => m.SkipEnrichment
                     || m.EnrichmentOutcome == EnrichmentOutcome.NotFound
                     || m.EnrichmentOutcome == EnrichmentOutcome.FoundIncomplete
-                    || m.EnrichmentOutcome == EnrichmentOutcome.Failed)
+                    || m.EnrichmentOutcome == EnrichmentOutcome.Failed
+                    || m.EnrichmentOutcome == EnrichmentOutcome.NeedsReview)
                 .Select(m => new
                 {
                     m.Id,
@@ -52,7 +53,8 @@ namespace MyMediaVerse.Application.Services
                 .Where(n => n.SkipEnrichment
                     || n.EnrichmentOutcome == EnrichmentOutcome.NotFound
                     || n.EnrichmentOutcome == EnrichmentOutcome.FoundIncomplete
-                    || n.EnrichmentOutcome == EnrichmentOutcome.Failed)
+                    || n.EnrichmentOutcome == EnrichmentOutcome.Failed
+                    || n.EnrichmentOutcome == EnrichmentOutcome.NeedsReview)
                 .Select(n => new
                 {
                     n.Id,
@@ -118,12 +120,19 @@ namespace MyMediaVerse.Application.Services
             };
         }
 
-        public async Task<EnrichmentAttentionItemDto?> SetSkipAsync(Guid id, bool skip)
+        public Task<EnrichmentAttentionItemDto?> SetSkipAsync(Guid id, bool skip) =>
+            ChangeAsync(id, item => item.ApplySkipEnrichmentChoice(skip));
+
+        public Task<EnrichmentAttentionItemDto?> MarkReviewedAsync(Guid id) =>
+            ChangeAsync(id, item => item.ClearNeedsReview());
+
+        /// <summary>Applies a change to the media item or note with the id, saves it and returns the item as listed.</summary>
+        private async Task<EnrichmentAttentionItemDto?> ChangeAsync(Guid id, Action<IEnrichmentTracked> change)
         {
             var media = await _context.MediaItems.FirstOrDefaultAsync(m => m.Id == id);
             if (media != null)
             {
-                media.ApplySkipEnrichmentChoice(skip);
+                change(media);
                 await _context.SaveChangesAsync();
                 return new EnrichmentAttentionItemDto
                 {
@@ -141,7 +150,7 @@ namespace MyMediaVerse.Application.Services
             var note = await _context.Notes.FirstOrDefaultAsync(n => n.Id == id);
             if (note == null) return null;
 
-            note.ApplySkipEnrichmentChoice(skip);
+            change(note);
             await _context.SaveChangesAsync();
             return new EnrichmentAttentionItemDto
             {

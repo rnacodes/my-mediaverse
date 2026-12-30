@@ -1,4 +1,5 @@
 using AwesomeAssertions;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
@@ -107,6 +108,63 @@ namespace MyMediaVerse.UnitTests.Infrastructure
             var result = await _service.GetBooksNeedingEnrichmentCountAsync();
 
             result.Should().Be(3);
+        }
+
+        [Fact]
+        public async Task GetBooksNeedingEnrichmentCountAsync_LeavesOutBooksWaitingForReview_UntilTheyAreMarkedReviewed()
+        {
+            var book = await SeedBook("Clippings stub", author: "Frank Herbert");
+            book.MarkNeedsReview("Created from a Kindle clippings upload that matched no book or article");
+            await Context.SaveChangesAsync();
+
+            (await _service.GetBooksNeedingEnrichmentCountAsync()).Should().Be(0);
+
+            book.ClearNeedsReview().Should().BeTrue();
+            await Context.SaveChangesAsync();
+
+            (await _service.GetBooksNeedingEnrichmentCountAsync()).Should().Be(1);
+        }
+
+        [Fact]
+        public async Task EnrichBooksWithoutDescriptionsAsync_DoesNotLookUpABookWaitingForReview()
+        {
+            var book = await SeedBook("Clippings stub", isbn: "9780123456789");
+            book.MarkNeedsReview("Created from a Kindle clippings upload that matched no book or article");
+            await Context.SaveChangesAsync();
+
+            var run = await _service.EnrichBooksWithoutDescriptionsAsync(batchSize: 10, delayBetweenCallsMs: 0);
+
+            run.Report.TotalProcessed.Should().Be(0);
+            await _mockGoogleBooksClient.DidNotReceive().SearchBooksByISBNAsync(Arg.Any<string>());
+            (await Context.Books.SingleAsync()).EnrichmentOutcome.Should().Be(EnrichmentOutcome.NeedsReview);
+        }
+
+        [Fact]
+        public async Task EnrichBookByIdAsync_OnABookWaitingForReview_ReplacesTheMarkWithTheLookupResult()
+        {
+            var book = await SeedBook("Clippings stub", isbn: "9780123456789");
+            book.MarkNeedsReview("Created from a Kindle clippings upload that matched no book or article");
+            await Context.SaveChangesAsync();
+            IsbnLookupReturns("9780123456789");
+
+            await _service.EnrichBookByIdAsync(book.Id);
+
+            var stored = await Context.Books.SingleAsync();
+            stored.EnrichmentOutcome.Should().Be(EnrichmentOutcome.NotFound);
+            stored.EnrichmentOutcomeReason.Should().Be(BookDescriptionEnrichmentService.NotFoundReason);
+        }
+
+        [Fact]
+        public async Task EnrichBookByIdAsync_OnAReviewBookThatAlreadyHasADescription_ClearsTheMark()
+        {
+            var book = await SeedBook(isbn: "9780123456789", description: "Existing description");
+            book.MarkNeedsReview("Created from a Kindle clippings upload that matched no book or article");
+            await Context.SaveChangesAsync();
+
+            var result = await _service.EnrichBookByIdAsync(book.Id);
+
+            result.AlreadyHasDescription.Should().BeTrue();
+            (await Context.Books.SingleAsync()).EnrichmentOutcome.Should().BeNull();
         }
 
         #endregion
